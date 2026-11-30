@@ -34,11 +34,11 @@
   </svg>
   <main class="workspace" inert>
     <div class="board-wrap">
-      <canvas id="gpu-board" aria-hidden="true"></canvas>
       <svg id="board" viewBox="0 0 960 600" aria-label="绘图区域" role="img" xmlns="http://www.w3.org/2000/svg"></svg>
       <input id="canvas-text" type="text" maxlength="140" aria-label="画布文字" placeholder="输入文字" hidden>
       <div id="snap-badge" class="snap-badge" hidden role="status" aria-live="polite"><span id="snap-badge-label"></span></div>
       <div id="eraser-cursor" class="eraser-cursor" hidden aria-hidden="true"></div>
+      <div id="renderer-error" role="status"><p class="floating">画布暂时无法渲染，请刷新页面。草稿可通过「文件 → 导出 JSON」保留。</p></div>
     </div>
     <div class="top-left floating">
       <div class="brand"><img src="./icon.svg" width="30" height="30" alt=""><strong>SimSketch</strong></div>

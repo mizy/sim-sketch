@@ -11,9 +11,9 @@ interface ExportMark {
 }
 
 async function openEmptySketch(page: Page): Promise<void> {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
   await expect(page.locator('#status')).toHaveText('草稿已保存在此设备');
@@ -163,7 +163,7 @@ test('legacy arrows and text keep their old rendering; 10% zoom still selects te
       request.onerror = () => reject(request.error);
     });
   });
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await expect(page.locator('[data-id]')).toHaveCount(2);
   await expect(page.locator('[data-id] text')).toHaveAttribute('font-size', '22');

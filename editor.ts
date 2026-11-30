@@ -1103,7 +1103,7 @@ export class Editor {
   }
 
   /**
-   * 绘制中的磁吸/顶点提示沿用 RenderScene.snap，三条渲染链路都能显示。
+   * 绘制中的磁吸/顶点提示由两个实时后端共用 RenderScene.snap。
    * 只有真实命中（debug ?snap、多边形已落顶点、当前 snap）才生成标记。
    */
   private snapMarkers(): readonly SnapMarker[] {

@@ -3,9 +3,9 @@ import {expect, test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 
 async function openEmptySketch(page: Page): Promise<void> {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
   await expect(page.locator('#status')).toHaveText('草稿已保存在此设备');
@@ -33,16 +33,33 @@ async function drawRect(page: Page): Promise<void> {
   await expect(page.locator('#status')).toHaveText('草稿已保存在此设备');
 }
 
-/** 可见几何的线宽（SVG 回退模式）；命中代理不在 data-render-geometry 内。 */
+type CanvasStroke = {width: number; color: string};
+
+test.beforeEach(async ({page}) => {
+  // Observe real Canvas2D calls in the latest frame, excluding SVG hit paths and exports.
+  await page.addInitScript(() => {
+    const prototype = CanvasRenderingContext2D.prototype;
+    const fillRect = prototype.fillRect;
+    const stroke = prototype.stroke;
+    const traces: CanvasStroke[] = [];
+    Object.assign(window, {canvasStrokes: traces});
+    prototype.fillRect = function (...args: Parameters<typeof fillRect>) {
+      if (this.canvas.id === 'gpu-board') traces.length = 0;
+      return fillRect.apply(this, args);
+    };
+    prototype.stroke = function (path?: Path2D) {
+      if (this.canvas.id === 'gpu-board') traces.push({width: this.lineWidth, color: String(this.strokeStyle)});
+      Reflect.apply(stroke, this, path === undefined ? [] : [path]);
+    };
+  });
+});
+
+function canvasStrokes(page: Page): Promise<CanvasStroke[]> {
+  return page.evaluate(() => (window as Window & {canvasStrokes?: CanvasStroke[]}).canvasStrokes ?? []);
+}
+
 async function visibleWidths(page: Page): Promise<number[]> {
-  const widths = await page.locator('#board [data-render-geometry] path, #board [data-render-geometry] ellipse')
-    .evaluateAll(nodes => nodes
-      .filter(node => {
-        const stroke = node.getAttribute('stroke');
-        return Boolean(stroke && stroke !== 'none' && node.getAttribute('stroke-width'));
-      })
-      .map(node => Number(node.getAttribute('stroke-width'))));
-  return widths.sort((a, b) => a - b);
+  return (await canvasStrokes(page)).map(stroke => stroke.width).sort((a, b) => a - b);
 }
 
 async function dragWidthSlider(page: Page, target: number): Promise<number> {
@@ -59,7 +76,7 @@ async function dragWidthSlider(page: Page, target: number): Promise<number> {
 
 /** 往 IndexedDB 写入旧版草稿，再重载验证兼容路径。 */
 async function seedDraft(page: Page, draft: unknown): Promise<void> {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await expect(page.locator('#status')).toHaveText('草稿已保存在此设备');
   await page.evaluate(async seed => {
@@ -101,8 +118,7 @@ test('pen presets change new ink and survive export and reopening', async ({page
   await page.keyboard.press('Escape');
 
   expect(await visibleWidths(page)).toEqual([3, 4, 12, 20]);
-  const ink = page.locator('#board [data-render-geometry] path[stroke-width]');
-  const stroke = await ink.evaluateAll(paths => paths.map(path => path.getAttribute('stroke')));
+  const stroke = (await canvasStrokes(page)).map(item => item.color.replaceAll(' ', ''));
   expect(stroke[1]).not.toBe(stroke[0]);
   expect(stroke[2]).toBe(stroke[0]);
   expect(stroke[3]).toBe('rgba(255,223,55,0.34)');
@@ -150,7 +166,7 @@ test('dragging the width slider thickens the next stroke and survives reload', a
 
   await page.reload();
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   expect(await visibleWidths(page)).toEqual([4, width].sort((a, b) => a - b));
   // 滑块值本身不持久化：刷新后回到默认 4px，只有标注宽度保留。
   await expect(slider).toHaveValue('4');

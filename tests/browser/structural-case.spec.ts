@@ -18,7 +18,7 @@ async function drag(page: Page, x: number, y: number, toX: number, toY: number) 
   await page.mouse.up();
 }
 test.beforeEach(async ({page}) => {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
 });
 
@@ -208,7 +208,7 @@ test('a desktop project opens on touch, retains its revision and can be solved',
   try {
     const phone = await mobile.newPage();
     phone.setDefaultTimeout(5000);
-    await phone.goto('http://127.0.0.1:18766/?renderer=svg');
+    await phone.goto('http://127.0.0.1:18766/?renderer=canvas2d');
     await phone.locator('main:not([inert])').waitFor();
     const choice = phone.waitForEvent('filechooser');
     await phone.locator('.menu summary').tap();

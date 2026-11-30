@@ -2,7 +2,7 @@ import {expect, test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 
 async function seedProject(page: Page, project: unknown): Promise<void> {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.evaluate(async seed => {
     await new Promise<void>((resolve, reject) => {

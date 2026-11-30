@@ -222,7 +222,7 @@ test('restores the same reference after new/demo round trips', async ({page}) =>
 
 /**
  * 失败注入：WebGPU 已初始化但 Wasm 404/CSP 失败时，填充不能永久消失。
- * Host 应收到 onError 并回退到 Canvas2D/SVG，而不是留下只有描边的画面。
+ * Host 应收到 onError 并回退到 Canvas2D，继续显示填充。
  */
 test('falls back when the wasm kernel fails during a WebGPU fill', async ({page}) => {
   await page.addInitScript(async () => {
@@ -238,8 +238,9 @@ test('falls back when the wasm kernel fails during a WebGPU fill', async ({page}
   }));
   await page.goto('/');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  const backend = await page.locator('#board').getAttribute('data-renderer');
-  test.skip(backend !== 'webgpu', '当前环境没有 WebGPU adapter，无法触发运行期内核失败');
+  const hasAdapter = await page.evaluate(async () => Boolean(navigator.gpu && await navigator.gpu.requestAdapter()));
+  test.skip(!hasAdapter, '当前环境没有 WebGPU adapter，无法触发运行期内核失败');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'webgpu');
 
   await page.locator('[data-tool="rect"]').click();
   const box = await page.locator('#board').boundingBox();
@@ -249,6 +250,6 @@ test('falls back when the wasm kernel fails during a WebGPU fill', async ({page}
   await page.mouse.move(box.x + 360, box.y + 280, {steps: 5});
   await page.mouse.up();
 
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', /^(canvas2d|svg)$/);
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await expect(page.locator('[data-shape-id]')).toHaveCount(1);
 });

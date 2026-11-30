@@ -1,3 +1,4 @@
+import {canvasPixels} from './canvas-pixels.ts';
 import {readFileSync, statSync} from 'node:fs';
 import {expect, test} from '@playwright/test';
 import type {Download, Page} from '@playwright/test';
@@ -23,10 +24,10 @@ async function triangleSites(page: Page): Promise<{points: ScreenPoint[]; centro
   return {points, centroid};
 }
 
-async function startPolygon(page: Page, renderer: 'canvas2d' | 'svg' = 'canvas2d'): Promise<void> {
-  await page.goto(`/?renderer=${renderer}`);
+async function startPolygon(page: Page): Promise<void> {
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', renderer);
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await page.locator('[data-tool="polygon"]').click();
 }
 
@@ -125,26 +126,28 @@ test('double-click closes, Escape discards, and duplicate vertices are refused',
 });
 
 test('shows temporary edges and snap markers while the polygon is open', async ({page}) => {
-  await startPolygon(page, 'svg');
+  await startPolygon(page);
   const {points} = await triangleSites(page);
+  const edge = {x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2};
+  const before = await canvasPixels(page, edge, 10);
   await page.mouse.click(points[0].x, points[0].y);
   await page.mouse.move(points[1].x, points[1].y, {steps: 3});
 
-  // 草稿还没提交：没有命中代理，但几何层已有临时折线，顶点/指针通过 RenderScene.snap 显示。
+  // 草稿折线与顶点标记可见，但还没有可选对象。
   await expect(page.locator('[data-shape-id]')).toHaveCount(0);
-  expect(await page.locator('#board [data-render-geometry] g[data-layer-id] path').evaluateAll(nodes =>
-    nodes.some(node => /^M[^Z]+$/.test(node.getAttribute('d') ?? '')))).toBe(true);
-  expect(await page.locator('#board [data-render-geometry] > g circle').count()).toBeGreaterThan(0);
+  expect(await canvasPixels(page, edge, 10)).not.toEqual(before);
+  const vertex = await canvasPixels(page, points[0], 12);
+  expect(vertex.some((r, i) => i % 4 === 0 && r > vertex[i + 1] + 80 && r > vertex[i + 2] + 80)).toBe(true);
 });
 
-test('polygon renders through the SVG backend and exports SVG, PNG and JSON', async ({page}) => {
-  await startPolygon(page, 'svg');
+test('polygon renders in Canvas2D and exports SVG, PNG and JSON', async ({page}) => {
+  await startPolygon(page);
+  const {centroid} = await triangleSites(page);
+  const before = await canvasPixels(page, centroid);
   await drawTriangle(page, 'enter');
   await expect(page.locator('[data-shape-id]')).toHaveCount(1);
-  // SVG 后端保留真实几何层；命中代理与几何使用同一个 shapePath。
   await expect(page.locator('[data-shape-id] path').first()).toHaveAttribute('d', /Z$/);
-  expect(await page.locator('#board [data-render-geometry] path').evaluateAll(nodes =>
-    nodes.some(node => node.getAttribute('d')?.endsWith('Z')))).toBe(true);
+  expect(await canvasPixels(page, centroid)).not.toEqual(before);
 
   const svgDownload = await downloadFromMenu(page, '#export-svg');
   expect(svgDownload.suggestedFilename()).toBe('sim-sketch.svg');

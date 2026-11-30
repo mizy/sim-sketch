@@ -31,9 +31,9 @@ async function openEmptySketch(page: Page): Promise<void> {
   // 键盘粘贴走 Clipboard API；测试环境显式授权，才能覆盖真实 Ctrl/⌘+V 路径。
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'],
     {origin: 'http://127.0.0.1:18766'});
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
   await expect(page.locator('#status')).toHaveText('草稿已保存在此设备');
@@ -705,7 +705,7 @@ test('pasting on the reference layer falls back to the last normal layer and nam
       request.onerror = () => reject(request.error);
     });
   });
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await drawRect(page, 220, 160);
   await selectShape(page, 0);

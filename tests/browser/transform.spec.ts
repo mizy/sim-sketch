@@ -3,9 +3,9 @@ import {expect, test} from '@playwright/test';
 import type {Download, Page} from '@playwright/test';
 
 async function openEmptySketch(page: Page): Promise<void> {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
   await expect(page.locator('#status')).toHaveText('草稿已保存在此设备');

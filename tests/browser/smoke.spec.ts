@@ -1,4 +1,6 @@
-import {expect, test} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {devices, expect, test} from '@playwright/test';
+import {canvasPixels} from './canvas-pixels.ts';
 
 test('draws, selects and persists a rectangle after reload', async ({page}) => {
   const errors: string[] = [];
@@ -6,7 +8,7 @@ test('draws, selects and persists a rectangle after reload', async ({page}) => {
 
   await page.goto('/');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  // 默认 auto：无 WebGPU 的 CI/headless 环境必须落到 Canvas2D，而不是 SVG。
+  // 默认会话使用 WebGPU 或 Canvas2D。
   await expect(page.locator('#board')).toHaveAttribute('data-renderer', /^(webgpu|canvas2d)$/);
 
   await page.locator('[data-tool="rect"]').click();
@@ -58,17 +60,27 @@ test('replacing the canvas drops an unfinished arc before the next click', async
   await expect(page.locator('[data-shape-id]')).toHaveCount(0);
 });
 
-test('Canvas2D context loss reports to the host and falls back to SVG', async ({page}) => {
+test('Canvas2D context loss rebuilds the canvas and redraws the current project', async ({page}) => {
   await page.goto('/?renderer=canvas2d');
   await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
-  await page.evaluate(() => {
-    const canvas = document.querySelector('#gpu-board');
-    canvas?.dispatchEvent(new Event('contextlost', {cancelable: true}));
-  });
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  const board = page.locator('#board');
+  const previous = await page.locator('#gpu-board').elementHandle();
+  await page.locator('[data-tool="rect"]').click();
+  await page.mouse.move(230, 150);
+  await page.mouse.down();
+  await page.mouse.move(420, 255, {steps: 5});
+  await page.mouse.up();
+  const point = {x: 280, y: 218};
+  const filled = await canvasPixels(page, point);
+  await previous!.evaluate(canvas => canvas.dispatchEvent(new Event('contextlost', {cancelable: true})));
+  expect(await previous!.evaluate(canvas => canvas.isConnected)).toBe(false);
+  await expect(board.locator('[data-shape-id]')).toHaveCount(1);
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
+  await expect(page.locator('#renderer-error')).toBeHidden();
+  expect(await canvasPixels(page, point)).toEqual(filled);
 });
 
-test('falls back to SVG when both WebGPU and Canvas2D are unavailable', async ({page}) => {
+test('reports an unavailable canvas and preserves vector export', async ({page}) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -84,17 +96,41 @@ test('falls back to SVG when both WebGPU and Canvas2D are unavailable', async ({
 
   await page.goto('/');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
-
-  await page.locator('[data-tool="rect"]').click();
-  const box = await page.locator('#board').boundingBox();
-  if (!box) throw new Error('画板没有尺寸');
-  await page.mouse.move(box.x + 220, box.y + 160);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 380, box.y + 280, {steps: 5});
-  await page.mouse.up();
-  await expect(page.locator('[data-shape-id]')).toHaveCount(1);
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'unavailable');
+  await expect(page.locator('#renderer-error')).toBeVisible();
+  await expect(page.locator('#gpu-board')).toHaveCount(0);
+  await page.locator('.menu summary').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-svg').click()]);
+  expect(await readFile(await download.path(), 'utf8')).toContain('<svg');
   expect(errors).toEqual([]);
+});
+
+test.describe('touch fallback', () => {
+  const {viewport, userAgent, deviceScaleFactor, isMobile, hasTouch} = devices['Pixel 7'];
+  test.use({viewport, userAgent, deviceScaleFactor, isMobile, hasTouch});
+
+  test('touch draws and reopens a filled shape with WebGPU disabled', async ({page}) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', {configurable: true, value: undefined}));
+    await page.goto('/');
+    const board = page.locator('#board');
+    await expect(board).toHaveAttribute('data-renderer', 'canvas2d');
+    const center = {x: 198, y: 259};
+    const before = await canvasPixels(page, center);
+
+    await page.locator('[data-tool="polygon"]').tap();
+    for (const [x, y] of [[155, 225], [265, 257], [187, 341], [155, 225]]) {
+      await page.touchscreen.tap(x, y);
+    }
+    await expect(board.locator('[data-shape-id]')).toHaveCount(1);
+    expect(await canvasPixels(page, center)).not.toEqual(before);
+    await page.locator('[data-tool="select"]').tap();
+    await page.touchscreen.tap(center.x, center.y);
+    await expect(page.locator('#shape-actions')).toBeVisible();
+    await expect(page.locator('#status')).toHaveText('草稿已保存在此设备');
+    await page.reload();
+    await expect(board).toHaveAttribute('data-renderer', 'canvas2d');
+    await expect(board.locator('[data-shape-id]')).toHaveCount(1);
+  });
 });
 
 test('Canvas2D paints real fill pixels and keeps holes empty', async ({page}) => {

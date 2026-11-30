@@ -3,9 +3,9 @@ import {expect, test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 
 async function openEmpty(page: Page): Promise<void> {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
   await page.keyboard.press('0');

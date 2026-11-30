@@ -250,7 +250,7 @@ function updateShapeHit(node: SVGGElement, shape: Shape, hitScale: number): void
 }
 
 /**
- * @entry 文字/标签与交互命中层。GPU/Canvas2D 模式下只画这一层；SVG 模式叠加在几何之上。
+ * @entry 文字/标签与交互命中层，叠加在实时画布上。
  * 命中代理按 shape id 增量复用，避免 2000 图元时每个 pointermove 重建整层 DOM。
  */
 export function drawOverlay(board: SVGSVGElement, project: Project, view: OverlayView = {}): void {

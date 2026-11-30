@@ -1,3 +1,4 @@
+import {canvasPixels} from './canvas-pixels.ts';
 import {readFileSync} from 'node:fs';
 import {expect, test} from '@playwright/test';
 import type {Page} from '@playwright/test';
@@ -36,9 +37,9 @@ async function viewBox(page: Page): Promise<number[]> {
 test('panning beyond the origin, drawing, F and export stay content-relative', async ({page}) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
   await page.keyboard.press('0');
@@ -98,16 +99,11 @@ test('panning beyond the origin, drawing, F and export stay content-relative', a
     expect(y).toBeLessThanOrEqual(fitted[1] + fitted[3]);
   }
 
-  // SVG 回退的底色/网格随 viewBox 铺满，不再是固定 20000 世界单位窗口。
-  const backdrop = await page.locator('#board [data-render-geometry] > rect').first().evaluate(node => {
-    const element = node as SVGRectElement;
-    return {x: Number(element.getAttribute('x')), y: Number(element.getAttribute('y')),
-      width: Number(element.getAttribute('width')), height: Number(element.getAttribute('height'))};
-  });
-  expect(backdrop.x).toBeCloseTo(fitted[0], 3);
-  expect(backdrop.y).toBeCloseTo(fitted[1], 3);
-  expect(backdrop.width).toBeCloseTo(fitted[2], 3);
-  expect(backdrop.height).toBeCloseTo(fitted[3], 3);
+  // 远离原坐标和适配内容后，底色依然铺满整个 Canvas2D 画布。
+  for (const point of [{x: box.x + 1, y: box.y + 1}, {x: box.x + box.width - 2, y: box.y + box.height - 2}]) {
+    const pixel = await canvasPixels(page, point);
+    expect(pixel[3]).toBe(255);
+  }
 
   // JSON/SVG 导出都按内容包围盒，且与当前平移无关。
   const exported = await exportJson(page);

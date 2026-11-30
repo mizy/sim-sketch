@@ -1,11 +1,12 @@
+import {canvasPixels} from './canvas-pixels.ts';
 import {readFileSync} from 'node:fs';
 import {expect, test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 
 async function startLine(page: Page): Promise<void> {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
   await page.locator('[data-tool="line"]').click();
 }
 
@@ -125,7 +126,7 @@ test('moving a shape snaps the grabbed endpoint onto another endpoint', async ({
 });
 
 test('scaling a handle snaps onto another shape endpoint', async ({page}) => {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
@@ -179,11 +180,17 @@ test('scaling a handle snaps onto another shape endpoint', async ({page}) => {
 });
 
 test('?snap=500,300 debug marker still renders without a pointer interaction', async ({page}) => {
-  await page.goto('/?renderer=svg&snap=500,300');
-  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'svg');
-  // 调试标记走 RenderScene.snap；它在没有绘制状态时也必须保留。
-  await expect.poll(() => page.locator('#board [data-render-geometry] > g circle').count())
-    .toBeGreaterThan(0);
+  await page.goto('/?renderer=canvas2d&snap=500,300');
+  await expect(page.locator('#board')).toHaveAttribute('data-renderer', 'canvas2d');
+  // 世界坐标的标记在 Canvas2D 中可见，和交互命中层共用视口变换。
+  const point = await page.locator('#board').evaluate((board: SVGSVGElement) => {
+    const {x, y} = new DOMPoint(500, 300).matrixTransform(board.getScreenCTM()!);
+    return {x, y};
+  });
+  await expect.poll(async () => {
+    const [r, g, b] = await canvasPixels(page, point);
+    return r - Math.max(g, b);
+  }).toBeGreaterThan(80);
 });
 
 test('pen and region free drawing never snap to existing endpoints', async ({page}) => {

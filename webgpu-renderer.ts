@@ -147,9 +147,6 @@ export class WebGpuRenderer implements SketchRenderer {
     }
   }
 
-  /** 几何只存在于本 renderer 的 canvas 上，宿主移除 canvas 即完成清理。 */
-  clearGeometry(): void {}
-
   destroy(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -181,7 +178,7 @@ export class WebGpuRenderer implements SketchRenderer {
   /**
    * 首帧可能早于 Wasm 预热；内核就绪后请求 Host 重画一次。
    * 内核加载失败时不能让闭合填充永久退化成描边：上报 Host 回退到
-   * Canvas2D/SVG，它们本来就能用 even-odd 正常填充。
+   * Canvas2D，它用 even-odd 填充。
    */
   private requestKernelRepaint(): void {
     if (this.kernelPending || this.disposed) return;

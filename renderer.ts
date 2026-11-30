@@ -1,7 +1,7 @@
 import type {Point, Polygon} from './geometry.ts';
 import type {Rgba} from './theme.ts';
 
-export type RendererBackend = 'webgpu' | 'canvas2d' | 'svg';
+export type RendererBackend = 'webgpu' | 'canvas2d';
 
 export interface RenderViewport {
   /** 世界坐标 viewBox。 */
@@ -108,7 +108,5 @@ export interface SketchRenderer {
   resize(width: number, height: number, dpr: number): void;
   /** 同步消费 RenderScene；不得读取项目状态或生成文字，后端可使用自身的 canvas/SVG 资源。 */
   draw(scene: RenderScene): void;
-  /** 清空几何显示层。SVG 从回退切到 GPU 后需要移除旧 path；canvas 后端无需清理。 */
-  clearGeometry(): void;
   destroy(): void;
 }

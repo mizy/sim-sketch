@@ -1,5 +1,7 @@
 # ADR 0001：WebGPU + TypeScript + Rust/Wasm 技术栈
 
+> 当前实时后端为 WebGPU 和 Canvas2D。SVG/DOM 负责文字与交互覆盖层，SVG 文档用于导出。下文保留迁移时期的设计记录。
+
 状态：实施完成，待 review/QA 与产品验收（2026-11-22）。方案 A（原生 WebGPU + WGSL + TypeScript），不引入额外渲染框架。
 
 迁移进度：

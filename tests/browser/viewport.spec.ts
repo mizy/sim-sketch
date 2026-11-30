@@ -112,7 +112,7 @@ test('wheel zoom is anchored and clamped; space pan and F fit do not leak into e
 });
 
 test('Space on a focused zoom button keeps its native activation', async ({page}) => {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
@@ -126,7 +126,7 @@ test('Space on a focused zoom button keeps its native activation', async ({page}
 });
 
 test('Space on a focused select keeps native behavior and does not start canvas pan', async ({page}) => {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
@@ -138,7 +138,7 @@ test('Space on a focused select keeps native behavior and does not start canvas 
 });
 
 test('selection action bar keeps following the object after wheel zoom and space pan', async ({page}) => {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
@@ -206,7 +206,7 @@ test('F and reload fit a stored rotated region without clipping it', async ({pag
       request.onerror = () => reject(request.error);
     });
   });
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await expect(page.locator('[data-id] path')).toHaveCount(1);
 
@@ -238,7 +238,7 @@ test('F and reload fit a stored rotated region without clipping it', async ({pag
 });
 
 test('window resize keeps the current zoom and view center', async ({page}) => {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
@@ -256,7 +256,7 @@ test('window resize keeps the current zoom and view center', async ({page}) => {
 });
 
 test('10% zoom keeps line hit targets usable with an 18px screen-space proxy', async ({page}) => {
-  await page.goto('/?renderer=svg');
+  await page.goto('/?renderer=canvas2d');
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
   await page.locator('.menu summary').click();
   await page.locator('#new').click();

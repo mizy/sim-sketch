@@ -36,7 +36,7 @@ export class Canvas2dRenderer implements SketchRenderer {
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly options: RendererOptions = {}) {
     // 2D context 丢失后 draw 通常静默 no-op，页面会永久停在空白画布；
-    // 必须主动上报 Host，让 auto 路径回退到 SVG。
+    // 主动报告 Host，由它重建画布。
     canvas.addEventListener('contextlost', this.handleContextLost);
   }
 
@@ -63,9 +63,6 @@ export class Canvas2dRenderer implements SketchRenderer {
       this.options.onError?.(error);
     }
   }
-
-  /** 几何直接画在宿主 canvas 上，无需额外清理。 */
-  clearGeometry(): void {}
 
   private paint(scene: RenderScene): void {
     const ctx = this.canvas.getContext('2d');

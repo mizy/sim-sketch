@@ -63,7 +63,7 @@ export function recordOpaqueFills(pass: GPURenderPassEncoder, ops: GpuDrawOp[],
 }
 
 /**
- * 半透明内容不写深度，必须在同一 pass 内保持 painter 顺序。
+ * 半透明内容必须在同一 pass 内保持 painter 顺序。
  * 连续且缓冲区相邻的同类型 op 仍然可以合并，避免 2000 个半透明填充逐个 draw。
  */
 export function recordTranslucent(pass: GPURenderPassEncoder, ops: GpuDrawOp[],
@@ -89,6 +89,18 @@ export function recordTranslucent(pass: GPURenderPassEncoder, ops: GpuDrawOp[],
   for (const op of ops) {
     if (!op.translucent) continue;
     if (op.kind === 'stroke') {
+      if (op.uniformOpacity && strokeBuffer) {
+        flush();
+        pass.setVertexBuffer(0, strokeBuffer);
+        // Paint the full-coverage interior first. A capsule's antialiased rim
+        // can then only paint gaps, even when the stroke doubles back.
+        pass.setBindGroup(0, uniforms.strokeOpaque);
+        pass.setPipeline(pipelines.strokeInterior);
+        pass.draw(4, op.count, 0, op.first);
+        pass.setPipeline(pipelines.strokeOpaque);
+        pass.draw(4, op.count, 0, op.first);
+        continue;
+      }
       if (mode === 'stroke' && op.first === start + count) count += op.count;
       else {
         flush();

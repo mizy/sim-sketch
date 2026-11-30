@@ -14,8 +14,10 @@ export interface GpuStrokeOp {
   count: number;
   /** 图层内绘制次序映射到深度，晚绘制的图元更靠近相机。 */
   depth: number;
-  /** 半透明图元必须按 painter 顺序绘制且不写深度。 */
+  /** 半透明图元在不透明批次之后按 painter 顺序绘制。 */
   translucent: boolean;
+  /** One stroke shares a depth value so overlapping capsules blend only once. */
+  uniformOpacity?: boolean;
 }
 
 export interface GpuFillOp {
@@ -73,10 +75,11 @@ export function packPrimitives(primitives: readonly RenderPrimitive[], pixelsPer
   let first = 0;
   let openTranslucent: boolean | null = null;
 
-  const flush = (): void => {
+  const flush = (uniformOpacity = false): void => {
     if (openTranslucent === null) return;
     const count = instances.length / INSTANCE_FLOATS - first;
-    if (count > 0) ops.push({kind: 'stroke', first, count, depth: 0, translucent: openTranslucent});
+    if (count > 0) ops.push({kind: 'stroke', first, count, depth: 0, translucent: openTranslucent,
+      ...(uniformOpacity ? {uniformOpacity} : {})});
     first = instances.length / INSTANCE_FLOATS;
     openTranslucent = null;
   };
@@ -93,12 +96,16 @@ export function packPrimitives(primitives: readonly RenderPrimitive[], pixelsPer
       case 'stroke': {
         const points = primitive.points;
         if (points.length < 2) break;
-        openRun(primitive.color[3] < .999);
+        const translucent = primitive.color[3] < .999;
+        const uniformOpacity = translucent && primitive.uniformOpacity && points.length > 2;
+        if (uniformOpacity) flush();
+        openRun(translucent);
         const last = primitive.closed ? points.length : points.length - 1;
         for (let index = 0; index < last; index++) {
           pushSegment(instances, points[index], points[(index + 1) % points.length],
             primitive.width, primitive.color, primitive.dash);
         }
+        if (uniformOpacity) flush(true);
         break;
       }
       case 'ellipse': {
@@ -126,11 +133,10 @@ export function packPrimitives(primitives: readonly RenderPrimitive[], pixelsPer
 
 /**
  * 晚绘制的图元深度更小（更靠近相机）；每层清空深度缓冲后重新从 1 开始。
- * 深度单位是「一个填充 op 或一个 stroke 实例」：同一批次内的每个实例也各自
- * 占一个单位，保证后绘制者严格靠前。
+ * 普通描边逐段分配深度，合成一次的笔画则让同一笔的各段共用深度。
  */
 function assignDepths(ops: GpuDrawOp[], instances: number[]): void {
-  const total = ops.reduce((sum, op) => sum + (op.kind === 'stroke' ? op.count : 1), 0);
+  const total = ops.reduce((sum, op) => sum + (op.kind === 'stroke' && !op.uniformOpacity ? op.count : 1), 0);
   let unit = 0;
   const nextDepth = (): number => 1 - ++unit / (total + 1);
   for (const op of ops) {
@@ -138,10 +144,9 @@ function assignDepths(ops: GpuDrawOp[], instances: number[]): void {
       op.depth = nextDepth();
       continue;
     }
+    op.depth = nextDepth();
     for (let item = op.first; item < op.first + op.count; item++) {
-      const depth = nextDepth();
-      // stroke op 的 depth 记录首实例，供测试与调试读取；实例自身携带真实深度。
-      if (item === op.first) op.depth = depth;
+      const depth = item === op.first || op.uniformOpacity ? op.depth : nextDepth();
       instances[item * INSTANCE_FLOATS + INSTANCE_FLOATS - 1] = depth;
     }
   }

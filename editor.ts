@@ -79,7 +79,8 @@ export class Editor {
   private readonly penWidths: Record<PenType, number> = {
     pen: penTypes.pen.width,
     pencil: penTypes.pencil.width,
-    marker: penTypes.marker.width
+    marker: penTypes.marker.width,
+    highlighter: penTypes.highlighter.width
   };
   penType: PenType = 'pen';
   /** 新建箭头的头部长度；产品口径为 8–96，刷新回 21。 */

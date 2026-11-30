@@ -7,6 +7,7 @@ import {normalizeBrushWidth} from './mark-width.ts';
 import {normalizeArrowSize, normalizeTextFontSize} from './mark-style.ts';
 import type {SnapMarker} from './renderer.ts';
 import type {Brush, Tool} from './editor-types.ts';
+import {HIGHLIGHTER_COLOR} from './ink.ts';
 import type {PenType} from './ink.ts';
 
 export function readDebugSnap(): readonly SnapMarker[] {
@@ -42,7 +43,10 @@ export function createMarkForTool(tool: Tool, point: Point, brush: Brush, brushW
   const kind = brushKind(brush) ?? defaultKind;
   const width = normalizeBrushWidth(brushWidth);
   const fields = {kind, layerId, ...(brush === 'custom' ? {color: customColor} : {})};
-  if (tool === 'pen') return newMark('pen', {...fields, width, penType: style.penType, points: [point]});
+  if (tool === 'pen') {
+    const tint = style.penType === 'highlighter' && brush === 'auto' ? {color: HIGHLIGHTER_COLOR} : {};
+    return newMark('pen', {...fields, ...tint, width, penType: style.penType, points: [point]});
+  }
   if (tool === 'region') return newMark('region', {...fields, width, a: point, b: point});
   if (tool === 'arrow') {
     return newMark('arrow', {...fields, width, size: normalizeArrowSize(style.arrowSize), a: point, b: point});

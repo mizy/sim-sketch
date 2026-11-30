@@ -43,6 +43,8 @@ export interface StrokePrimitive {
   points: readonly Point[];
   color: Rgba;
   width: number;
+  /** Composite the entire connected stroke once where its segments overlap. */
+  uniformOpacity?: boolean;
   closed?: boolean;
   dash?: readonly [number, number];
 }

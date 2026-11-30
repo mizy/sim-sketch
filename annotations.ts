@@ -1,4 +1,4 @@
-import {penColor, pressureRuns, transformInk} from './ink.ts';
+import {penColor, penOpacity, pressureRuns, transformInk} from './ink.ts';
 import {markColor} from './project.ts';
 import type {ArrowMark, Mark, PenMark, RegionMark, TextMark} from './project.ts';
 import type {Point} from './geometry.ts';
@@ -10,6 +10,7 @@ import type {BezierPath} from './bezier.ts';
 export interface PenStyle {
   runs?: ReturnType<typeof pressureRuns>;
   color: string;
+  opacity: number;
   width: number;
   points: Point[];
   /** 拟合曲线只影响显示路径；points 仍用于命中与包围盒。 */
@@ -72,7 +73,8 @@ export function markGeometry(mark: Mark, selected: boolean): PenStyle | RegionSt
       const width = renderMarkWidth(mark, selected);
       const [start] = mark.points;
       const points: Point[] = mark.points.length === 1 ? [start, [start[0] + .1, start[1]]] : mark.points;
-      return {color: penColor(color, mark.penType), width, points, runs: pressureRuns(mark, width), curve: mark.curve};
+      return {color: penColor(color, mark.penType), opacity: penOpacity(mark.penType),
+        width, points, runs: pressureRuns(mark, width), curve: mark.curve};
     }
     case 'region': {
       const {a, b} = mark;

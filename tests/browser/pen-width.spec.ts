@@ -85,7 +85,7 @@ test('pen presets change new ink and survive export and reopening', async ({page
   const presets = page.getByRole('combobox', {name: '画笔类型'});
   const slider = page.locator('#brush-width');
   await expect(page.locator('#brush-label')).toHaveCount(0);
-  await expect(presets.locator('option')).toHaveText(['钢笔', '铅笔', '马克笔']);
+  await expect(presets.locator('option')).toHaveText(['钢笔', '铅笔', '马克笔', '荧光笔']);
 
   await drawPen(page, 180);
   await presets.selectOption('pencil');
@@ -95,13 +95,17 @@ test('pen presets change new ink and survive export and reopening', async ({page
   await presets.selectOption('marker');
   await expect(slider).toHaveValue('12');
   await drawPen(page, 340);
+  await presets.selectOption('highlighter');
+  await expect(slider).toHaveValue('20');
+  await drawPen(page, 420);
   await page.keyboard.press('Escape');
 
-  expect(await visibleWidths(page)).toEqual([3, 4, 12]);
+  expect(await visibleWidths(page)).toEqual([3, 4, 12, 20]);
   const ink = page.locator('#board [data-render-geometry] path[stroke-width]');
   const stroke = await ink.evaluateAll(paths => paths.map(path => path.getAttribute('stroke')));
   expect(stroke[1]).not.toBe(stroke[0]);
   expect(stroke[2]).toBe(stroke[0]);
+  expect(stroke[3]).toBe('rgba(255,223,55,0.34)');
 
   await presets.selectOption('pencil');
   await expect(slider).toHaveValue('3');
@@ -112,14 +116,15 @@ test('pen presets change new ink and survive export and reopening', async ({page
   await page.locator('.menu summary').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-json').click()]);
   const file = await readFile(await download.path());
-  expect(JSON.parse(file.toString()).marks.map((mark: {penType: string}) => mark.penType)).toEqual(['pen', 'pencil', 'marker']);
+  expect(JSON.parse(file.toString()).marks.map((mark: {penType: string}) => mark.penType))
+    .toEqual(['pen', 'pencil', 'marker', 'highlighter']);
   await page.locator('.menu summary').click();
   await page.locator('#new').click();
   await page.locator('#project-file').setInputFiles({name: 'pens.json', mimeType: 'application/json', buffer: file});
-  await expect.poll(() => visibleWidths(page)).toEqual([3, 4, 12]);
+  await expect.poll(() => visibleWidths(page)).toEqual([3, 4, 12, 20]);
   await page.reload();
   await expect(presets).toHaveValue('pencil');
-  await expect.poll(() => visibleWidths(page)).toEqual([3, 4, 12]);
+  await expect.poll(() => visibleWidths(page)).toEqual([3, 4, 12, 20]);
 });
 
 test('dragging the width slider thickens the next stroke and survives reload', async ({page}) => {

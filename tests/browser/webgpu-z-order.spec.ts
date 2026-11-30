@@ -65,6 +65,16 @@ const snapMarkerScene = {
   snap: [{kind: 'grid' as const, point: [50, 50]}]
 };
 
+const highlightedLineScene = {
+  ...scene(false),
+  layers: [{id: 'layer', opacity: 1, primitives: [
+    {kind: 'stroke' as const, layerId: 'layer', points: [[50, 10], [50, 90]], color: [0, 0, 0, 1], width: 8},
+    {kind: 'stroke' as const, layerId: 'layer', points: [[10, 50], [49, 50], [50, 50], [51, 50], [90, 50], [10, 50]],
+      color: [1, .875, .215, .34], width: 20, uniformOpacity: true}
+  ]}],
+  snap: []
+};
+
 /**
  * 跨后端回归：同一条直线先画或后画，填充/描边必须按场景顺序叠放。
  * Canvas2D 与 WebGPU 在 (50,50) 的像素应分别接近后绘制的颜色。
@@ -77,7 +87,7 @@ test('fill/stroke painter order matches Canvas2D and WebGPU', async ({page}) => 
   });
   test.skip(!hasAdapter, '当前环境没有 WebGPU adapter');
 
-  const samples = await page.evaluate(async ({fillLast, strokeLast, translucent, selectedLine, selectedCircle, marker}) => {
+  const samples = await page.evaluate(async ({fillLast, strokeLast, translucent, selectedLine, selectedCircle, marker, highlighted}) => {
     const canvasUrl: string = '/canvas2d-renderer.ts';
     const gpuUrl: string = '/webgpu-renderer.ts';
     const {createCanvas2dRenderer} = await import(/* @vite-ignore */ canvasUrl);
@@ -142,10 +152,15 @@ test('fill/stroke painter order matches Canvas2D and WebGPU', async ({page}) => 
       canvasCircle: canvasPixel(selectedCircle, 156, 100),
       gpuCircle: await gpuPixel(selectedCircle, 156, 100),
       canvasMarker: canvasPixel(marker),
-      gpuMarker: await gpuPixel(marker)
+      gpuMarker: await gpuPixel(marker),
+      canvasHighlight: canvasPixel(highlighted),
+      gpuHighlight: await gpuPixel(highlighted),
+      canvasHighlightPaper: canvasPixel(highlighted, 126, 100),
+      gpuHighlightPaper: await gpuPixel(highlighted, 126, 100)
     };
   }, {fillLast: scene(false), strokeLast: scene(true), translucent: translucentOverStrokeScene,
-    selectedLine: selectedLineScene, selectedCircle: selectedCircleScene, marker: snapMarkerScene});
+    selectedLine: selectedLineScene, selectedCircle: selectedCircleScene, marker: snapMarkerScene,
+    highlighted: highlightedLineScene});
 
   const red = (pixel: number[]): boolean => pixel[0] > 180 && pixel[2] < 80;
   const blue = (pixel: number[]): boolean => pixel[2] > 180 && pixel[0] < 80;
@@ -170,4 +185,12 @@ test('fill/stroke painter order matches Canvas2D and WebGPU', async ({page}) => 
   // 同一 stroke 批次内：彩色十字必须覆盖白色底。
   expect(snapInk(samples.canvasMarker)).toBe(true);
   expect(snapInk(samples.gpuMarker)).toBe(true);
+  // A single stroke doubles back through densely sampled points. Its overlap still
+  // receives one coat, both on a dark line and on the adjacent paper.
+  expect(samples.gpuHighlight[0]).toBeGreaterThan(75);
+  expect(samples.gpuHighlight[0]).toBeLessThan(100);
+  for (let channel = 0; channel < 3; channel++) {
+    expect(Math.abs(samples.gpuHighlight[channel] - samples.canvasHighlight[channel])).toBeLessThanOrEqual(4);
+    expect(Math.abs(samples.gpuHighlightPaper[channel] - samples.canvasHighlightPaper[channel])).toBeLessThanOrEqual(4);
+  }
 });

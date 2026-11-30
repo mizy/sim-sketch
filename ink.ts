@@ -6,9 +6,15 @@ import {DEFAULT_BRUSH_WIDTH} from './mark-width.ts';
 export const penTypes = {
   pen: {label: '钢笔', width: DEFAULT_BRUSH_WIDTH},
   pencil: {label: '铅笔', width: 2},
-  marker: {label: '马克笔', width: 12}
+  marker: {label: '马克笔', width: 12},
+  highlighter: {label: '荧光笔', width: 20}
 } as const;
 export type PenType = keyof typeof penTypes;
+export const HIGHLIGHTER_COLOR = '#ffdf37';
+
+export function penOpacity(type: PenType | undefined): number {
+  return type === 'highlighter' ? .34 : 1;
+}
 
 export function isPenType(value: unknown): value is PenType {
   return typeof value === 'string' && Object.hasOwn(penTypes, value);
@@ -55,7 +61,8 @@ const cached = new WeakMap<InkSample[], {length: number; width: number; runs: Wi
 /** The unfitted pen uses measured stylus pressure; mouse/touch strokes keep their chosen width. */
 export function pressureRuns(mark: PenMark, width: number): WidthRun[] | undefined {
   const ink = mark.ink;
-  if (mark.penType === 'marker' || mark.curve || !ink || ink.length < 2 || ink[0].pressure === null) return;
+  if (mark.penType === 'marker' || mark.penType === 'highlighter' || mark.curve ||
+    !ink || ink.length < 2 || ink[0].pressure === null) return;
   const last = cached.get(ink);
   if (last?.length === ink.length && last.width === width) return last.runs;
   const runs: WidthRun[] = [];

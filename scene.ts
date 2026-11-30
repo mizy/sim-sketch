@@ -145,7 +145,10 @@ function addMark(items: RenderPrimitive[], mark: Mark, selected: boolean): void 
       const style = markGeometry(mark, selected);
       if (style.runs) {
         for (const run of style.runs) pushStroke(items, layerId, run.points, rgba(style.color), run.width);
-      } else pushStroke(items, layerId, style.points, rgba(style.color), style.width);
+      } else if (style.points.length >= 2) {
+        items.push({kind: 'stroke', layerId, points: style.points, width: style.width,
+          color: rgba(style.color, style.opacity), uniformOpacity: style.opacity < 1});
+      }
       return;
     }
     case 'region': {

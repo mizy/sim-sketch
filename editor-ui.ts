@@ -15,7 +15,7 @@ import type {Brush} from './editor-types.ts';
 import type {PenCurveKind, PenFitChoice} from './pen-fit.ts';
 import {SNAP_LABELS} from './snap.ts';
 import type {SnapResult} from './snap.ts';
-import {isPenType, penColor, penTypes} from './ink.ts';
+import {HIGHLIGHTER_COLOR, isPenType, penColor, penOpacity, penTypes} from './ink.ts';
 
 type FormField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -311,6 +311,7 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     }
     customBrush.dataset.selected = String(next === 'custom');
     customBrush.style.setProperty('--custom-fill', next === 'custom' ? customColor.value : '#fff');
+    syncBrushWidth();
   }
 
   for (const [kind, style] of [['auto', {label: '自动', color: undefined}], ...Object.entries(markKinds)] as
@@ -336,7 +337,6 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     if (kind !== 'auto') edit.kind.add(new Option(style.label, kind));
   }
   customColor.addEventListener('input', () => chooseBrush('custom'));
-  chooseBrush('auto');
 
   // 粗细状态由 Editor 持有；滑块只负责写入与回显，选择颜色不会重置它。
   const widthInput = element<HTMLInputElement>('#brush-width');
@@ -355,7 +355,11 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     widthInput.value = String(width);
     widthValue.value = `${width} px`;
     widthPreview.setAttribute('stroke-width', String(width));
-    widthPreview.setAttribute('stroke', penColor(sketchInk, editor.tool === 'pen' ? editor.penType : undefined));
+    const type = editor.tool === 'pen' ? editor.penType : undefined;
+    const color = editor.brush === 'auto' ? (type === 'highlighter' ? HIGHLIGHTER_COLOR : sketchInk) :
+      editor.brush === 'custom' ? editor.customBrushColor : markKinds[editor.brush].color;
+    widthPreview.setAttribute('stroke', penColor(color, type));
+    widthPreview.setAttribute('stroke-opacity', String(penOpacity(type)));
   };
   widthInput.addEventListener('input', () => {
     editor.setBrushWidth(Number(widthInput.value));
@@ -367,7 +371,7 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     writePreference(PEN_TYPE_KEY, editor.penType);
     syncBrushWidth();
   });
-  syncBrushWidth();
+  chooseBrush('auto');
 
   // 箭头大小/字号：新建默认值只影响下一次；选中已有对象时走操作条预览 + change 提交。
   const arrowSizeControl = element<HTMLElement>('#arrow-size-control');

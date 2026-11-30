@@ -321,8 +321,8 @@ export class WebGpuRenderer implements SketchRenderer {
    * 一个图层一个 pass，按三段绘制：
    * 1. 参考图：不写深度，作为图层底图；
    * 2. 不透明内容：写深度，用 painter depth 消除 fill/stroke 批处理顺序；
-   * 3. 半透明内容：严格按 painter 顺序、depthWriteEnabled=false，避免透明片元
-   *    写深度后把更早的填充/光晕整块剔除。
+   * 3. 半透明内容：严格按 painter 顺序，整笔合成的描边才写深度，
+   *    用共用的深度值跳过同一笔里已经混合过的像素。
    */
   private drawLayer(encoder: GPUCommandEncoder, target: GPUTextureView, depth: GPUTextureView,
     packet: LayerPacket, ranges: FillGeometry['ranges'], clear: boolean): void {

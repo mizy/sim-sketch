@@ -72,10 +72,10 @@ function annotation(mark: Mark, selected: boolean, overlayOnly: boolean, hitScal
           fill: 'none', stroke: style.color, 'stroke-width': run.width}));
       } else if (!overlayOnly) {
         // 拟合笔迹按可编辑贝塞尔导出；points 仍是同一曲线的离散采样，命中/包围盒不受影响。
-        group.append(style.curve
-          ? svgElement('path', {d: bezierPathData(style.curve), fill: 'none', stroke: style.color,
-            'stroke-width': style.width})
-          : svgElement('polyline', {points, fill: 'none', stroke: style.color, 'stroke-width': style.width}));
+        const stroke = {fill: 'none', stroke: style.color, 'stroke-width': style.width,
+          'stroke-opacity': style.opacity};
+        group.append(style.curve ? svgElement('path', {...stroke, d: bezierPathData(style.curve)}) :
+          svgElement('polyline', {...stroke, points}));
       }
       break;
     }

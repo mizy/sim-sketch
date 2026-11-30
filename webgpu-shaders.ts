@@ -3,8 +3,9 @@ export interface GpuPipelines {
   /** 不透明内容写深度，靠 painter depth 解决跨 fill/stroke 的先后。 */
   strokeOpaque: GPURenderPipeline;
   fillOpaque: GPURenderPipeline;
-  /** 半透明内容按 painter 顺序绘制，但不能写深度，否则会遮住更早的填充。 */
+  /** 普通半透明描边与填充按 painter 顺序绘制，关闭深度写入。 */
   strokeTranslucent: GPURenderPipeline;
+  strokeInterior: GPURenderPipeline;
   fillTranslucent: GPURenderPipeline;
   reference: GPURenderPipeline;
   composite: GPURenderPipeline;
@@ -88,7 +89,7 @@ struct StrokeOut {
   return StrokeOut(output, point, geom, style, color, dash, depth);
 }
 
-@fragment fn strokeFragment(input: StrokeOut) -> @location(0) vec4f {
+fn strokeAlpha(input: StrokeOut) -> f32 {
   let a = input.geom.xy;
   let b = input.geom.zw;
   let delta = input.point - a;
@@ -117,11 +118,21 @@ struct StrokeOut {
     stroke *= select(0.0, 1.0, fract(arc / period) * period < input.dash.x);
   }
   let fill = select(input.style.z * (1.0 - smoothstep(-aa, aa, ellipseDistance)), 0.0, !ellipse);
-  let alpha = stroke * input.color.a + fill * (1.0 - stroke);
+  return stroke * input.color.a + fill * (1.0 - stroke);
+}
+
+@fragment fn strokeFragment(input: StrokeOut) -> @location(0) vec4f {
+  let alpha = strokeAlpha(input);
   // 描边实例的四边形覆盖整个 AABB；透明片元必须 discard，否则会写深度并遮住
   // 后续/更早的填充与半透明图元。
   if (alpha < 0.002) { discard; }
   return vec4f(input.color.rgb * alpha, alpha);
+}
+
+@fragment fn strokeInteriorFragment(input: StrokeOut) -> @location(0) vec4f {
+  let alpha = strokeAlpha(input);
+  if (alpha < input.color.a - 0.0001) { discard; }
+  return vec4f(input.color.rgb * input.color.a, input.color.a);
 }
 `;
 
@@ -217,9 +228,12 @@ export function createPipelines(device: GPUDevice, format: GPUTextureFormat): Gp
   const fill = device.createShaderModule({code: fillShader});
   const reference = device.createShaderModule({code: referenceShader});
   const composite = device.createShaderModule({code: compositeShader});
+  const strokeLayout = device.createPipelineLayout({bindGroupLayouts: [
+    device.createBindGroupLayout({entries: [{binding: 0, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}]})
+  ]});
 
-  const strokePipeline = (writeDepth: boolean): GPURenderPipeline => device.createRenderPipeline({
-    layout: 'auto',
+  const strokePipeline = (writeDepth: boolean, fragment = 'strokeFragment'): GPURenderPipeline => device.createRenderPipeline({
+    layout: strokeLayout,
     vertex: {module: stroke, entryPoint: 'strokeVertex', buffers: [{
       arrayStride: 15 * 4,
       stepMode: 'instance',
@@ -231,7 +245,7 @@ export function createPipelines(device: GPUDevice, format: GPUTextureFormat): Gp
         {shaderLocation: 4, offset: 56, format: 'float32'}
       ]
     }]},
-    fragment: {module: stroke, entryPoint: 'strokeFragment', targets: [{format, blend: premultiplied}]},
+    fragment: {module: stroke, entryPoint: fragment, targets: [{format, blend: premultiplied}]},
     primitive: {topology: 'triangle-strip'},
     depthStencil: depthState(writeDepth)
   });
@@ -261,6 +275,7 @@ export function createPipelines(device: GPUDevice, format: GPUTextureFormat): Gp
     strokeOpaque: strokePipeline(true),
     fillOpaque: fillPipeline(true),
     strokeTranslucent: strokePipeline(false),
+    strokeInterior: strokePipeline(true, 'strokeInteriorFragment'),
     fillTranslucent: fillPipeline(false),
     reference: device.createRenderPipeline({
       layout: 'auto',

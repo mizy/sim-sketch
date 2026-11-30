@@ -1,4 +1,6 @@
 import type {BeamRun} from './structural-case.ts';
+import {penTypes} from './ink.ts';
+import type {PenType} from './ink.ts';
 import {attachmentPoint, followAnchors, nearestAnchor} from './anchors.ts';
 import {translatedMark} from './annotations.ts';
 import {drawOverlay} from './board.ts';
@@ -15,7 +17,7 @@ import type {AffineMatrix, ScaleHandle, TransformFrame, TransformHandle} from '.
 import {normalizeProject, normalizeProjectWithRepair, PROJECT_LIMIT_NOTICE, PROJECT_REPAIR_NOTICE,
   projectSize, projectWithinLimits, saveProject} from './project.ts';
 import type {Mark, Project, StoredProject, TextMark, PenMark} from './project.ts';
-import {DEFAULT_BRUSH_WIDTH, normalizeBrushWidth} from './mark-width.ts';
+import {normalizeBrushWidth} from './mark-width.ts';
 import {DEFAULT_ARROW_SIZE, DEFAULT_TEXT_FONT_SIZE, normalizeArrowSize,
   normalizeTextFontSize} from './mark-style.ts';
 import {createEraseSession, eraseAlong, eraseSessionEmpty, erasedProject} from './eraser.ts';
@@ -73,8 +75,13 @@ export class Editor {
   tool: Tool = 'pen';
   brush: Brush = 'auto';
   customBrushColor = '#2e4f77';
-  /** 当前画笔粗细：只作用于之后新画的内容，不写回已有标注。 */
-  brushWidth = DEFAULT_BRUSH_WIDTH;
+  /** 钢笔与其他工具共用原有粗细设置，铅笔和马克笔各自记住粗细。 */
+  private readonly penWidths: Record<PenType, number> = {
+    pen: penTypes.pen.width,
+    pencil: penTypes.pencil.width,
+    marker: penTypes.marker.width
+  };
+  penType: PenType = 'pen';
   /** 新建箭头的头部长度；产品口径为 8–96，刷新回 21。 */
   arrowSize = DEFAULT_ARROW_SIZE;
   /** 新建文字的字号；产品口径为 8–96，刷新回 22。 */
@@ -298,9 +305,17 @@ export class Editor {
     this.customBrushColor = customColor;
   }
 
+  get brushWidth(): number {
+    return this.penWidths[this.tool === 'pen' ? this.penType : 'pen'];
+  }
+
   /** 滑块变化只更新后续绘制参数，不产生项目提交，也不重绘已有内容。 */
   setBrushWidth(width: number): void {
-    this.brushWidth = normalizeBrushWidth(width);
+    this.penWidths[this.tool === 'pen' ? this.penType : 'pen'] = normalizeBrushWidth(width);
+  }
+
+  setPenType(type: PenType): void {
+    this.penType = type;
   }
 
   /** 当前活动中可编辑的标注；供操作条同步箭头/文字尺寸滑块。 */
@@ -1304,7 +1319,8 @@ export class Editor {
     }
     board.setPointerCapture(event.pointerId);
     const mark = createMarkForTool(this.tool, point, this.brush, this.brushWidth,
-      this.activeLayerId, this.customBrushColor, {arrowSize: this.arrowSize, textFontSize: this.textFontSize});
+      this.activeLayerId, this.customBrushColor,
+      {penType: this.penType, arrowSize: this.arrowSize, textFontSize: this.textFontSize});
     if (mark.shape === 'pen') mark.ink = [{point, pressure: event.pointerType === 'pen' ? event.pressure : null,
       timeMs: event.timeStamp}];
     this.drawing = {mode: 'mark-create', id: event.pointerId, mark};

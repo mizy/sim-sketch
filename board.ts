@@ -64,8 +64,7 @@ function annotation(mark: Mark, selected: boolean, overlayOnly: boolean, hitScal
     case 'pen': {
       const style = markGeometry(mark, selected);
       anchor = style.points[0];
-      const trace = style.points.length === 1 ? [anchor, [anchor[0] + .1, anchor[1]] as Point] : style.points;
-      const points = pointText(trace);
+      const points = pointText(style.points);
       group.append(svgElement('polyline', {points, fill: 'none', stroke: 'transparent',
         'stroke-width': hitWidth(18, style.width, hitScale), 'pointer-events': overlayOnly ? 'stroke' : 'none'}));
       if (!overlayOnly && style.runs) {

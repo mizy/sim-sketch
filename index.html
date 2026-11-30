@@ -84,23 +84,24 @@
       <button data-tool="arrow" aria-pressed="false" title="画载荷箭头" aria-label="箭头"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span>箭头</span></button>
       <button data-tool="text" aria-pressed="false" title="文字" aria-label="文字"><svg class="icon" aria-hidden="true"><use href="#i-text"/></svg><span>文字</span></button>
     </div>
-    <section class="palette-panel floating" aria-label="画笔颜色与粗细">
-      <div class="palette-colors">
-        <div class="palette-heading"><span>画笔颜色</span><strong id="brush-label">自动</strong></div>
-        <div class="color-wells"><div id="preset-colors"></div><label class="custom-brush" title="自定义画笔颜色"><span class="custom-swatch" aria-hidden="true">＋</span><span class="color-name">自定义</span><input id="custom-color" type="color" value="#b84984" aria-label="选择自定义画笔颜色"></label></div>
+    <section class="palette-panel floating" aria-label="画笔设置">
+      <div class="color-wells" role="group" aria-label="画笔颜色">
+        <div id="preset-colors"></div><label class="custom-brush" title="自定义画笔颜色"><span class="custom-swatch" aria-hidden="true">＋</span><span class="color-name">自定义</span><input id="custom-color" type="color" value="#b84984" aria-label="选择自定义画笔颜色"></label>
       </div>
       <div class="palette-width">
-        <label class="palette-heading" for="brush-width"><span>粗细</span><output id="brush-width-value" for="brush-width"></output></label>
+        <div class="brush-width-heading">
+          <label class="palette-heading" for="brush-width"><span>粗细</span><output id="brush-width-value" for="brush-width"></output></label>
+          <select id="pen-type" aria-label="画笔类型"></select>
+        </div>
         <div class="width-control">
           <input id="brush-width" type="range" step="1" aria-label="画笔粗细">
           <svg class="width-preview" viewBox="0 0 48 24" aria-hidden="true"><line id="brush-width-preview" x1="3" y1="12" x2="45" y2="12" stroke="currentColor" stroke-linecap="round"/></svg>
         </div>
       </div>
       <div class="palette-fit">
-        <span class="palette-heading"><span>手绘拟合</span></span>
         <div class="fit-control">
           <select id="pen-fit" aria-label="手绘拟合方式" title="只影响下一次自由手绘：直线拟合压成首尾直线，曲线拟合按误差自动分段（最多 16 段）">
-            <option value="off">关闭</option><option value="hold">停笔拟合</option>
+            <option value="off">不拟合</option><option value="hold">停笔拟合</option>
             <option value="line">直线拟合</option>
             <option value="curve">曲线拟合</option>
           </select>

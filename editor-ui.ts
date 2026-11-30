@@ -1,7 +1,7 @@
 import {pickBoardPoints} from './board-pick.ts';
 import {conditionForm} from './condition-form.ts';
 import {nearestAnchor, resolveAnchor} from './anchors.ts';
-import {canBoolean} from './geometry.ts';
+import {canBoolean, sketchInk} from './geometry.ts';
 import type {BooleanOperation} from './geometry.ts';
 import {withNewLayer, withRemovedLayer, withReorderedLayers} from './layers.ts';
 import {markColor, markKinds, markLegend} from './project.ts';
@@ -15,12 +15,14 @@ import type {Brush} from './editor-types.ts';
 import type {PenCurveKind, PenFitChoice} from './pen-fit.ts';
 import {SNAP_LABELS} from './snap.ts';
 import type {SnapResult} from './snap.ts';
+import {isPenType, penColor, penTypes} from './ink.ts';
 
 type FormField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
 const SNAP_PREFERENCE_KEY = 'sim-sketch-snap';
 const ERASER_WIDTH_KEY = 'sim-sketch-eraser-width';
+const PEN_TYPE_KEY = 'sim-sketch-pen-type';
 const PEN_FIT_KEY = 'sim-sketch-pen-fit';
 const PEN_CURVE_KEY = 'sim-sketch-pen-curve';
 const DEFAULT_ERASER_WIDTH = 12;
@@ -48,12 +50,11 @@ export interface EditorUiOptions {
   presets: HTMLDivElement;
   customColor: HTMLInputElement;
   customBrush: HTMLLabelElement;
-  brushLabel: HTMLElement;
 }
 
 /** 编辑器 DOM 投影：图层面板、标注卡片、编辑表单与快捷键，不持有项目状态。 */
 export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
-  const {annotations, editDialog, editForm, presets, customColor, customBrush, brushLabel} = options;
+  const {annotations, editDialog, editForm, presets, customColor, customBrush} = options;
   const edit = {
     label: editField(editForm, 'label'),
     kind: editField<HTMLSelectElement>(editForm, 'kind'),
@@ -310,9 +311,6 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     }
     customBrush.dataset.selected = String(next === 'custom');
     customBrush.style.setProperty('--custom-fill', next === 'custom' ? customColor.value : '#fff');
-    const kind = Object.hasOwn(markKinds, next) ? next as MarkKind : null;
-    brushLabel.textContent = next === 'custom' ? `自定义 ${customColor.value.toUpperCase()}` :
-      (kind ? markKinds[kind].label : '自动');
   }
 
   for (const [kind, style] of [['auto', {label: '自动', color: undefined}], ...Object.entries(markKinds)] as
@@ -344,6 +342,11 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
   const widthInput = element<HTMLInputElement>('#brush-width');
   const widthValue = element<HTMLOutputElement>('#brush-width-value');
   const widthPreview = element<SVGLineElement>('#brush-width-preview');
+  const penType = element<HTMLSelectElement>('#pen-type');
+  for (const [value, {label}] of Object.entries(penTypes)) penType.add(new Option(label, value));
+  const storedPenType = readPreference(PEN_TYPE_KEY);
+  if (isPenType(storedPenType)) editor.setPenType(storedPenType);
+  penType.value = editor.penType;
   // 范围与初值只从 TS 常量来，避免模板属性与代码常量各改一半。
   widthInput.min = String(MIN_MARK_WIDTH);
   widthInput.max = String(MAX_MARK_WIDTH);
@@ -352,9 +355,16 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     widthInput.value = String(width);
     widthValue.value = `${width} px`;
     widthPreview.setAttribute('stroke-width', String(width));
+    widthPreview.setAttribute('stroke', penColor(sketchInk, editor.tool === 'pen' ? editor.penType : undefined));
   };
   widthInput.addEventListener('input', () => {
     editor.setBrushWidth(Number(widthInput.value));
+    syncBrushWidth();
+  });
+  penType.addEventListener('change', () => {
+    if (!isPenType(penType.value)) return;
+    editor.setPenType(penType.value);
+    writePreference(PEN_TYPE_KEY, editor.penType);
     syncBrushWidth();
   });
   syncBrushWidth();
@@ -932,6 +942,8 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
       button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
     }
     element<HTMLElement>('#hint').textContent = TOOL_MESSAGES[tool];
+    penType.hidden = tool !== 'pen';
+    syncBrushWidth();
     syncEraserUi();
     syncMarkStyleControls();
   };

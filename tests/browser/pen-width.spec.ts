@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {expect, test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 
@@ -78,6 +79,48 @@ async function seedDraft(page: Page, draft: unknown): Promise<void> {
   await page.reload();
   await expect(page.locator('main')).not.toHaveAttribute('inert', '');
 }
+
+test('pen presets change new ink and survive export and reopening', async ({page}) => {
+  await openEmptySketch(page);
+  const presets = page.getByRole('combobox', {name: '画笔类型'});
+  const slider = page.locator('#brush-width');
+  await expect(page.locator('#brush-label')).toHaveCount(0);
+  await expect(presets.locator('option')).toHaveText(['钢笔', '铅笔', '马克笔']);
+
+  await drawPen(page, 180);
+  await presets.selectOption('pencil');
+  await expect(slider).toHaveValue('2');
+  await slider.press('ArrowRight');
+  await drawPen(page, 260);
+  await presets.selectOption('marker');
+  await expect(slider).toHaveValue('12');
+  await drawPen(page, 340);
+  await page.keyboard.press('Escape');
+
+  expect(await visibleWidths(page)).toEqual([3, 4, 12]);
+  const ink = page.locator('#board [data-render-geometry] path[stroke-width]');
+  const stroke = await ink.evaluateAll(paths => paths.map(path => path.getAttribute('stroke')));
+  expect(stroke[1]).not.toBe(stroke[0]);
+  expect(stroke[2]).toBe(stroke[0]);
+
+  await presets.selectOption('pencil');
+  await expect(slider).toHaveValue('3');
+  await page.locator('button[data-tool="rect"]').click();
+  await expect(presets).toBeHidden();
+  await expect(slider).toHaveValue('4');
+
+  await page.locator('.menu summary').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-json').click()]);
+  const file = await readFile(await download.path());
+  expect(JSON.parse(file.toString()).marks.map((mark: {penType: string}) => mark.penType)).toEqual(['pen', 'pencil', 'marker']);
+  await page.locator('.menu summary').click();
+  await page.locator('#new').click();
+  await page.locator('#project-file').setInputFiles({name: 'pens.json', mimeType: 'application/json', buffer: file});
+  await expect.poll(() => visibleWidths(page)).toEqual([3, 4, 12]);
+  await page.reload();
+  await expect(presets).toHaveValue('pencil');
+  await expect.poll(() => visibleWidths(page)).toEqual([3, 4, 12]);
+});
 
 test('dragging the width slider thickens the next stroke and survives reload', async ({page}) => {
   const errors: string[] = [];

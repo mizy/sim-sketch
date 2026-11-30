@@ -1,4 +1,4 @@
-import {validInk} from './ink.ts';
+import {isPenType, validInk} from './ink.ts';
 import type {BeamInput} from './structural-case.ts';
 import {isAnchor} from './anchors.ts';
 import {isSafePoint, MAX_PROJECT_OBJECTS, shapeKinds} from './geometry.ts';
@@ -88,6 +88,7 @@ export function readProjectFile(data: unknown): Project {
       '标注数据无效。'
     );
     check(mark.ink === undefined || (mark.shape === 'pen' && validInk(mark.ink)), '笔迹原始采样无效。');
+    check(mark.penType === undefined || (mark.shape === 'pen' && isPenType(mark.penType)), '画笔类型无效。');
     check(
       mark.planarFaces === undefined ||
         (Array.isArray(mark.planarFaces) &&

@@ -1,6 +1,27 @@
 import {isSafePoint} from './geometry.ts';
 import type {Point} from './geometry.ts';
 import type {PenMark} from './project.ts';
+import {DEFAULT_BRUSH_WIDTH} from './mark-width.ts';
+
+export const penTypes = {
+  pen: {label: '钢笔', width: DEFAULT_BRUSH_WIDTH},
+  pencil: {label: '铅笔', width: 2},
+  marker: {label: '马克笔', width: 12}
+} as const;
+export type PenType = keyof typeof penTypes;
+
+export function isPenType(value: unknown): value is PenType {
+  return typeof value === 'string' && Object.hasOwn(penTypes, value);
+}
+
+export function penColor(color: string, type: PenType | undefined): string {
+  if (type !== 'pencil') return color;
+  const pigment = [1, 3, 5].map(offset => {
+    const channel = Number.parseInt(color.slice(offset, offset + 2), 16);
+    return Math.round(channel * .76 + 255 * .24).toString(16).padStart(2, '0');
+  });
+  return '#' + pigment.join('');
+}
 
 export interface InkSample {
   point: Point;
@@ -34,7 +55,7 @@ const cached = new WeakMap<InkSample[], {length: number; width: number; runs: Wi
 /** The unfitted pen uses measured stylus pressure; mouse/touch strokes keep their chosen width. */
 export function pressureRuns(mark: PenMark, width: number): WidthRun[] | undefined {
   const ink = mark.ink;
-  if (mark.curve || !ink || ink.length < 2 || ink[0].pressure === null) return;
+  if (mark.penType === 'marker' || mark.curve || !ink || ink.length < 2 || ink[0].pressure === null) return;
   const last = cached.get(ink);
   if (last?.length === ink.length && last.width === width) return last.runs;
   const runs: WidthRun[] = [];

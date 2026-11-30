@@ -7,6 +7,7 @@ import {normalizeBrushWidth} from './mark-width.ts';
 import {normalizeArrowSize, normalizeTextFontSize} from './mark-style.ts';
 import type {SnapMarker} from './renderer.ts';
 import type {Brush, Tool} from './editor-types.ts';
+import type {PenType} from './ink.ts';
 
 export function readDebugSnap(): readonly SnapMarker[] {
   const value = new URLSearchParams(location.search).get('snap');
@@ -27,6 +28,7 @@ export function constrainPoint(start: Point, point: Point, shift: boolean): Poin
 }
 
 export interface MarkStyleOptions {
+  penType?: PenType;
   /** 新建箭头的头部长度；缺省为产品默认 21。 */
   arrowSize?: number;
   /** 新建文字的字号；缺省为产品默认 22。 */
@@ -40,7 +42,7 @@ export function createMarkForTool(tool: Tool, point: Point, brush: Brush, brushW
   const kind = brushKind(brush) ?? defaultKind;
   const width = normalizeBrushWidth(brushWidth);
   const fields = {kind, layerId, ...(brush === 'custom' ? {color: customColor} : {})};
-  if (tool === 'pen') return newMark('pen', {...fields, width, points: [point]});
+  if (tool === 'pen') return newMark('pen', {...fields, width, penType: style.penType, points: [point]});
   if (tool === 'region') return newMark('region', {...fields, width, a: point, b: point});
   if (tool === 'arrow') {
     return newMark('arrow', {...fields, width, size: normalizeArrowSize(style.arrowSize), a: point, b: point});

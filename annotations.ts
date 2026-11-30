@@ -1,4 +1,4 @@
-import {pressureRuns, transformInk} from './ink.ts';
+import {penColor, pressureRuns, transformInk} from './ink.ts';
 import {markColor} from './project.ts';
 import type {ArrowMark, Mark, PenMark, RegionMark, TextMark} from './project.ts';
 import type {Point} from './geometry.ts';
@@ -68,9 +68,12 @@ export function markGeometry(mark: Mark, selected: boolean): PenStyle | RegionSt
 export function markGeometry(mark: Mark, selected: boolean): PenStyle | RegionStyle | ArrowStyle | TextStyle {
   const color = markColor(mark);
   switch (mark.shape) {
-    case 'pen':
-      return {color, width: renderMarkWidth(mark, selected), points: mark.points, runs: pressureRuns(mark, renderMarkWidth(mark, selected)),
-        ...(mark.curve ? {curve: mark.curve} : {})};
+    case 'pen': {
+      const width = renderMarkWidth(mark, selected);
+      const [start] = mark.points;
+      const points: Point[] = mark.points.length === 1 ? [start, [start[0] + .1, start[1]]] : mark.points;
+      return {color: penColor(color, mark.penType), width, points, runs: pressureRuns(mark, width), curve: mark.curve};
+    }
     case 'region': {
       const {a, b} = mark;
       return {color, width: renderMarkWidth(mark, selected), center: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],

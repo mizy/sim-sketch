@@ -19,11 +19,10 @@ const editForm = element<HTMLFormElement>('#edit-form');
 const presets = element<HTMLDivElement>('#preset-colors');
 const customColor = element<HTMLInputElement>('#custom-color');
 const customBrush = customColor.closest('label')!;
-const brushLabel = element<HTMLElement>('#brush-label');
 const textInput = element<HTMLInputElement>('#canvas-text');
 
 const editor = new Editor({board, status, notice, textInput});
-createEditorUi(editor, {annotations, editDialog, editForm, presets, customColor, customBrush, brushLabel});
+createEditorUi(editor, {annotations, editDialog, editForm, presets, customColor, customBrush});
 
 bindCasePanel(editor, board);
 bindDimensions(editor);

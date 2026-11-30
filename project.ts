@@ -1,4 +1,4 @@
-import type {InkSample} from './ink.ts';
+import type {InkSample, PenType} from './ink.ts';
 import type {Anchor} from './anchors.ts';
 import type {BeamSetup, BeamRun, LoadRole, LoadAxis} from './structural-case.ts';
 import {clampedPoint, expandDegenerateBox, isSafePoint, MAX_PROJECT_OBJECTS, MAX_PROJECT_VERTICES,
@@ -37,6 +37,7 @@ export interface MarkBase {
 
 export interface PenMark extends MarkBase {
   ink?: InkSample[];
+  penType?: PenType;
   shape: 'pen';
   /** 离散采样：未拟合时是原始手绘点，拟合后是曲线的自适应采样。 */
   points: Point[];
@@ -95,6 +96,7 @@ export interface Project {
 
 export interface StoredMark extends Partial<Omit<MarkBase, 'shape'>> {
   id: string;
+  penType?: PenType;
   shape?: MarkShape;
   a?: Point;
   b?: Point;
@@ -380,7 +382,7 @@ interface MarkGeometry {
 export type MarkFields<S extends MarkShape> =
   Partial<Omit<MarkBase, 'id' | 'shape'>> & MarkGeometry[S] &
   (S extends 'text' ? {fontSize?: number} : {width?: number}) &
-  (S extends 'arrow' ? {size?: number} : object);
+  (S extends 'arrow' ? {size?: number} : S extends 'pen' ? {penType?: PenType} : object);
 
 export function newMark(shape: 'pen', fields: MarkFields<'pen'>): PenMark;
 export function newMark(shape: 'region', fields: MarkFields<'region'>): RegionMark;

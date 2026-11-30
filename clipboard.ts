@@ -1,4 +1,4 @@
-import {validInk} from './ink.ts';
+import {isPenType, validInk} from './ink.ts';
 import {isAnchor} from './anchors.ts';
 import {axisLabels, roleLabels} from './structural-case.ts';
 import type {LoadAxis, LoadRole} from './structural-case.ts';
@@ -238,7 +238,8 @@ function sanitizeMark(value: unknown): Mark | null {
       if (!points) return null;
       // 外部曲线严格拒绝越界控制点；损坏时回退 points，不丢整条笔迹。
       const curve = sanitizeBezierPath(value.curve, point);
-      return {...base, shape: 'pen', points, ...(validInk(value.ink) ? {ink: structuredClone(value.ink)} : {}), ...(curve ? {curve} : {}),
+      return {...base, shape: 'pen', points, ...(isPenType(value.penType) ? {penType: value.penType} : {}),
+        ...(validInk(value.ink) ? {ink: structuredClone(value.ink)} : {}), ...(curve ? {curve} : {}),
         ...(width === null ? {} : {width})};
     }
     case 'region': {

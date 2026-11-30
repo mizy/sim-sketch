@@ -1,3 +1,4 @@
+import {pressureRuns, transformInk} from './ink.ts';
 import {markColor} from './project.ts';
 import type {ArrowMark, Mark, PenMark, RegionMark, TextMark} from './project.ts';
 import type {Point} from './geometry.ts';
@@ -7,6 +8,7 @@ import {transformBezierPath} from './bezier.ts';
 import type {BezierPath} from './bezier.ts';
 
 export interface PenStyle {
+  runs?: ReturnType<typeof pressureRuns>;
   color: string;
   width: number;
   points: Point[];
@@ -47,6 +49,7 @@ export function translatedMark(mark: Mark, dx: number, dy: number): Mark {
   switch (mark.shape) {
     case 'pen':
       return {...mark, points: mark.points.map(move),
+        ...(mark.ink ? {ink: transformInk(mark.ink, move)} : {}),
         ...(mark.curve ? {curve: transformBezierPath(mark.curve, move)} : {})};
     case 'region':
     case 'arrow':
@@ -66,7 +69,7 @@ export function markGeometry(mark: Mark, selected: boolean): PenStyle | RegionSt
   const color = markColor(mark);
   switch (mark.shape) {
     case 'pen':
-      return {color, width: renderMarkWidth(mark, selected), points: mark.points,
+      return {color, width: renderMarkWidth(mark, selected), points: mark.points, runs: pressureRuns(mark, renderMarkWidth(mark, selected)),
         ...(mark.curve ? {curve: mark.curve} : {})};
     case 'region': {
       const {a, b} = mark;

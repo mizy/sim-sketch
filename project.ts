@@ -1,3 +1,6 @@
+import type {InkSample} from './ink.ts';
+import type {Anchor} from './anchors.ts';
+import type {BeamSetup, BeamRun, LoadRole, LoadAxis} from './structural-case.ts';
 import {clampedPoint, expandDegenerateBox, isSafePoint, MAX_PROJECT_OBJECTS, MAX_PROJECT_VERTICES,
   MIN_REGION_EXTENT, normalizeRotation, sanitizeShapeGeometry, sanitizedPointList,
   shapeVertexCount} from './geometry.ts';
@@ -12,6 +15,12 @@ export type MarkKind = 'fixed' | 'force' | 'pressure' | 'structure' | 'note' | '
 export type MarkSource = 'manual' | 'ai';
 
 export interface MarkBase {
+  review?: {revisionId: string; reason: string; before: string};
+  anchor?: Anchor;
+  /** Opt-in flat XY face idealization. Extra shape IDs share the assignment with the anchored face. */
+  planarFaces?: string[];
+  role?: LoadRole;
+  axis?: LoadAxis;
   id: string;
   shape: MarkShape;
   kind: MarkKind;
@@ -27,6 +36,7 @@ export interface MarkBase {
 }
 
 export interface PenMark extends MarkBase {
+  ink?: InkSample[];
   shape: 'pen';
   /** 离散采样：未拟合时是原始手绘点，拟合后是曲线的自适应采样。 */
   points: Point[];
@@ -73,6 +83,9 @@ export interface Layer {
 }
 
 export interface Project {
+  revisionId?: string;
+  analysis?: BeamSetup;
+  lastRun?: BeamRun;
   reference: string | null;
   referenceLayerId?: string;
   layers: Layer[];
@@ -122,7 +135,7 @@ export async function readProject(): Promise<StoredProject | undefined> {
   });
 }
 
-export async function saveProject(project: Project): Promise<void> {
+async function writeDraft(project: Project): Promise<void> {
   const db = await openDatabase();
   return new Promise<void>((resolve, reject) => {
     const transaction = db.transaction('projects', 'readwrite');
@@ -130,6 +143,25 @@ export async function saveProject(project: Project): Promise<void> {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error);
   });
+}
+
+let pendingDraft: Project | null = null;
+let writingDraft: Promise<void> | null = null;
+
+export function saveProject(project: Project): Promise<void> {
+  pendingDraft = project;
+  return writingDraft ??= flush();
+}
+
+async function flush(): Promise<void> {
+  try {
+    while (pendingDraft) {
+      const next = pendingDraft;
+      pendingDraft = null;
+      try { await writeDraft(next); }
+      catch (error) { if (!pendingDraft) throw error; }
+    }
+  } finally { writingDraft = null; }
 }
 
 export const defaultLayerId = 'layer-default';
@@ -202,7 +234,7 @@ export function projectSize(project: Pick<Project, 'shapes' | 'marks'>): {object
   let vertices = 0;
   for (const shape of project.shapes) vertices += shapeVertexCount(shape);
   for (const mark of project.marks) {
-    vertices += mark.shape === 'pen' ? mark.points.length :
+    vertices += mark.shape === 'pen' ? mark.points.length + (mark.ink?.length ?? 0) :
       mark.shape === 'text' ? 1 : 2;
   }
   return {objects: project.shapes.length + project.marks.length, vertices};
@@ -335,7 +367,7 @@ function normalizeMarkStyleFields(mark: StoredMark): StoredMark {
 }
 
 export const emptyProject = (): Project => ({
-  reference: null, layers: [{id: defaultLayerId, name: '图层 1', opacity: 1}], marks: [], shapes: []
+  revisionId: crypto.randomUUID(), reference: null, layers: [{id: defaultLayerId, name: '图层 1', opacity: 1}], marks: [], shapes: []
 });
 
 interface MarkGeometry {
@@ -374,12 +406,12 @@ export function newMark(shape: MarkShape, fields: MarkFields<MarkShape>): Mark {
 
 export function demoProject(): Project {
   return {
-    reference: 'demo',
+    revisionId: crypto.randomUUID(), reference: 'demo',
     layers: [{id: defaultLayerId, name: '图层 1', opacity: 1}],
     marks: [
       newMark('region', {a: [220, 181], b: [393, 445], kind: 'fixed', label: '左侧安装面'}),
       newMark('arrow', {a: [672, 175], b: [672, 348], kind: 'force', label: '右侧上表面 · 总载荷均布',
-        value: 500, unit: 'N', question: '图中向下对应模型 −Z 还是重力方向？'})
+        role: 'surfaceTotal', value: 500, unit: 'N', question: '图中向下对应模型 −Z 还是重力方向？'})
     ],
     shapes: []
   };

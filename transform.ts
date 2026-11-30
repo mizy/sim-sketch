@@ -1,3 +1,4 @@
+import {transformInk} from './ink.ts';
 import {markGeometry, REGION_MIN_RADIUS} from './annotations.ts';
 import {transformBezierPath} from './bezier.ts';
 import {arcPoints, ellipseRing, normalizeRotation, rectCorners} from './geometry.ts';
@@ -204,6 +205,7 @@ export function transformMark(mark: Mark, matrix: AffineMatrix): Mark | null {
     case 'pen':
       return {...mark,
         points: mark.points.map(point => applyMatrix(point, matrix)),
+        ...(mark.ink ? {ink: transformInk(mark.ink, point => applyMatrix(point, matrix))} : {}),
         ...(mark.curve ? {curve: transformBezierPath(mark.curve, point => applyMatrix(point, matrix))} : {})};
     case 'region':
       return transformRegion(mark, matrix);

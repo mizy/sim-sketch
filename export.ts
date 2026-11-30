@@ -1,5 +1,6 @@
 import {bitmap} from './reference.ts';
-import {markColor, markLegend} from './project.ts';
+import {projectDocument} from './project-file.ts';
+import {markLegend} from './project.ts';
 import type {Project} from './project.ts';
 import {renderSvgDocument} from './svg-document.ts';
 import {fitWorldRect, exportViewBox} from './viewport.ts';
@@ -58,17 +59,20 @@ export function exportSvg(host: ExportHost): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function downloadFile(data: string, filename: string, type = 'application/json'): void {
+  const url = URL.createObjectURL(new Blob([data], {type}));
+  download(url, filename);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function exportJson(host: ExportHost): void {
   const project = host.project();
   const view = exportViewBox(project).split(' ').map(Number);
   const size = exportSize(project);
   // 派生字段放在项目之后，避免外部/旧数据里的 viewBox/width/height 覆盖导出视口。
-  const output = {version: 1, coordinateSystem: 'image-pixels', ...project,
-    width: size.width, height: size.height, viewBox: view,
-    legend: markLegend(project.marks), marks: project.marks.map(mark => ({...mark, color: markColor(mark)}))};
-  const url = URL.createObjectURL(new Blob([JSON.stringify(output, null, 2)], {type: 'application/json'}));
-  download(url, 'sim-sketch.json');
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const output = {...projectDocument(project), width: size.width, height: size.height, viewBox: view,
+    legend: markLegend(project.marks)};
+  downloadFile(JSON.stringify(output), 'sim-sketch.json');
 }
 
 /** 导出画布尺寸跟随内容包围盒；空项目仍是 960×600。 */

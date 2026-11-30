@@ -1,3 +1,7 @@
+import {bindDimensions} from './dimensions.ts';
+import {bindCasePanel} from './case-panel.ts';
+import {cantileverProject} from './structural-case.ts';
+import {readProjectFile} from './project-file.ts';
 import {element} from './dom.ts';
 import {Editor} from './editor.ts';
 import {createEditorUi} from './editor-ui.ts';
@@ -21,6 +25,32 @@ const textInput = element<HTMLInputElement>('#canvas-text');
 const editor = new Editor({board, status, notice, textInput});
 createEditorUi(editor, {annotations, editDialog, editForm, presets, customColor, customBrush, brushLabel});
 
+bindCasePanel(editor, board);
+bindDimensions(editor);
+element<HTMLButtonElement>('#beam-demo').onclick = () => editor.replaceCanvas(cantileverProject());
+const projectFile = element<HTMLInputElement>('#project-file');
+element<HTMLButtonElement>('#open-project').onclick = () => projectFile.click();
+let fileRequest = 0;
+projectFile.onchange = async () => {
+  const file = projectFile.files?.[0];
+  projectFile.value = '';
+  if (!file) return;
+  const request = ++fileRequest, revision = editor.changeVersion;
+  try {
+    const next = readProjectFile(JSON.parse(await file.text()));
+    if (next.reference && next.reference !== 'demo') {
+      const image = new Image(); image.src = next.reference; await image.decode();
+    }
+    if (request !== fileRequest) return;
+    if (revision !== editor.changeVersion || !editor.canReplaceFile) {
+      editor.notify('草图正在编辑，请重新选择文件。'); return;
+    }
+    editor.replaceCanvas(next);
+  } catch (error) {
+    if (request === fileRequest) editor.notify(`打开项目失败：${(error as Error).message}`);
+  }
+};
+
 new ResizeObserver(() => editor.resize()).observe(board);
 
 element<HTMLButtonElement>('#demo').onclick = () => editor.replaceCanvas(demoProject());
@@ -31,10 +61,11 @@ element<HTMLInputElement>('#image-file').onchange = async event => {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
-  const start = editor.changeVersion;
+  const request = ++fileRequest, start = editor.changeVersion;
   try {
     const reference = await readReference(file);
-    if (start !== editor.changeVersion) {
+    if (request !== fileRequest) return;
+    if (start !== editor.changeVersion || !editor.canReplaceFile) {
       notice.textContent = '导入时草图已更新，请重新选择图片。';
       return;
     }
@@ -106,7 +137,7 @@ function warmGeometryKernel(): void {
 }
 
 async function registerServiceWorker(): Promise<void> {
-  if (!('serviceWorker' in navigator)) return;
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   try {
     const registration = await navigator.serviceWorker.register('./sw.js', {updateViaCache: 'none'});
     const offerUpdate = (): void => {
@@ -115,9 +146,14 @@ async function registerServiceWorker(): Promise<void> {
       button.id = 'update';
       button.textContent = '更新';
       button.onclick = async () => {
-        await editor.whenSaved();
+        const waiting = registration.waiting;
+        if (!waiting) return;
+        const main = element<HTMLElement>('main');
+        main.inert = true;
+        try { await editor.whenSaved(); }
+        catch { main.inert = false; editor.notify('草稿保存失败，请先导出项目再更新。'); return; }
         navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), {once: true});
-        registration.waiting?.postMessage('activate-update');
+        waiting.postMessage('activate-update');
       };
       element<HTMLElement>('.top-left').append(button);
     };

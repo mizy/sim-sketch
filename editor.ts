@@ -1,3 +1,5 @@
+import type {BeamRun} from './structural-case.ts';
+import {attachmentPoint, followAnchors, nearestAnchor} from './anchors.ts';
 import {translatedMark} from './annotations.ts';
 import {drawOverlay} from './board.ts';
 import {BoardViewport, boardPoint, boardScreenDistance, screenConstant, wheelZoomFactor} from './viewport.ts';
@@ -12,14 +14,14 @@ import {applyMatrix, frameHandles, frameScaleFactors, frameScaleMatrix, handleFr
 import type {AffineMatrix, ScaleHandle, TransformFrame, TransformHandle} from './transform.ts';
 import {normalizeProject, normalizeProjectWithRepair, PROJECT_LIMIT_NOTICE, PROJECT_REPAIR_NOTICE,
   projectSize, projectWithinLimits, saveProject} from './project.ts';
-import type {Mark, Project, StoredProject, TextMark} from './project.ts';
+import type {Mark, Project, StoredProject, TextMark, PenMark} from './project.ts';
 import {DEFAULT_BRUSH_WIDTH, normalizeBrushWidth} from './mark-width.ts';
 import {DEFAULT_ARROW_SIZE, DEFAULT_TEXT_FONT_SIZE, normalizeArrowSize,
   normalizeTextFontSize} from './mark-style.ts';
 import {createEraseSession, eraseAlong, eraseSessionEmpty, erasedProject} from './eraser.ts';
 import type {EraseSession} from './eraser.ts';
 import {fitPenMark} from './pen-fit.ts';
-import type {PenCurveKind, PenFitMode} from './pen-fit.ts';
+import type {PenCurveKind, PenFitChoice} from './pen-fit.ts';
 import {createMarkForTool, createPolygonShape, createShape, extendShape as applyShapePoint,
   extendStroke as applyStrokePoint, polygonPreviewShape, readDebugSnap, toolShapeType,
   validArc} from './editor-drawing.ts';
@@ -33,7 +35,7 @@ import {createSnapIndex, DEFAULT_SNAP_THRESHOLD_PX} from './snap.ts';
 import type {SnapIndex, SnapResult} from './snap.ts';
 
 type Drawing =
-  | {mode: 'mark-create'; id: number; mark: Mark}
+  | {mode: 'mark-create'; id: number; mark: Mark; fitted?: PenMark}
   | {mode: 'move'; id: number; original: Mark; mark: Mark; start: Point; client: Point; moved: boolean;
     excluded: ReadonlySet<string>}
   | {mode: 'shape-create'; id: number; shape: Shape}
@@ -80,7 +82,8 @@ export class Editor {
   /** 橡皮擦尺寸（CSS px 直径）独立于画笔粗细记忆；命中半径按当前 zoom 折算成世界单位。 */
   eraserWidth = 12;
   /** 手绘自动拟合偏好；只作用于画笔，不影响直线/矩形/圆/箭头等工具。 */
-  penFit: PenFitMode = 'off';
+  touchNavigation = false;
+  penFit: PenFitChoice = 'off';
   penCurve: PenCurveKind = 'cubic';
   /** 磁吸开关是本地交互偏好，不进入项目/草稿/undo。 */
   snapEnabled = true;
@@ -99,6 +102,7 @@ export class Editor {
   private snap: SnapResult | null = null;
   /** 按住 Alt 临时关闭磁吸；松开后下一次指针事件恢复。 */
   private snapSuppressed = false;
+  private holdTimer = 0;
   private drawing: Drawing | null = null;
   /** 空格/中键拖拽平移；与绘制状态互斥，不改项目也不写 undo。 */
   private panning: {id: number; client: Point} | null = null;
@@ -158,7 +162,7 @@ export class Editor {
   load(project: StoredProject, saved: boolean): void {
     this.resetTransientState();
     const {project: normalized, repair} = normalizeProjectWithRepair(project);
-    this.project = normalized;
+    this.project = followAnchors({...normalized, revisionId: normalized.revisionId ?? crypto.randomUUID()});
     this.snapIndex.rebuild(this.project);
     this.activeLayerId = this.project.layers.at(-1)!.id;
     // 已保存草稿只框内容：把 960×600 基准并入远坐标内容会把 zoom 夹到 10%，
@@ -192,6 +196,10 @@ export class Editor {
 
   get polygonDrawing(): boolean {
     return this.polygonDraft !== null;
+  }
+
+  get canReplaceFile(): boolean {
+    return !this.drawing && !this.polygonDraft && !this.pendingArc && !document.querySelector('dialog[open]');
   }
 
   get changeVersion(): number {
@@ -370,7 +378,7 @@ export class Editor {
   }
 
   /** 手绘拟合设置只影响下一次松开画笔；已有笔迹不重算。 */
-  setPenFit(mode: PenFitMode, curve: PenCurveKind): void {
+  setPenFit(mode: PenFitChoice, curve: PenCurveKind): void {
     this.penFit = mode;
     this.penCurve = curve;
   }
@@ -682,6 +690,10 @@ export class Editor {
    * 返回 false 时项目、undo、选择都保持原状。
    */
   commit(next: Project): boolean {
+    return this.recordChange({...next, revisionId: crypto.randomUUID()});
+  }
+
+  private recordChange(next: Project): boolean {
     if (!this.withinCommitBudget(next)) {
       this.options.notice.textContent = PROJECT_LIMIT_NOTICE;
       this.render();
@@ -705,7 +717,7 @@ export class Editor {
   apply(next: StoredProject): void {
     this.resetTransientState();
     const {project, repair} = normalizeProjectWithRepair(next);
-    this.project = project;
+    this.project = followAnchors(project);
     if (repaired(repair)) this.options.notice.textContent = PROJECT_REPAIR_NOTICE;
     this.snapIndex.rebuild(this.project);
     if (!this.project.layers.some(layer => layer.id === this.activeLayerId)) {
@@ -718,13 +730,21 @@ export class Editor {
     this.options.status.dataset.state = 'saving';
     this.options.status.textContent = '正在保存到此设备…';
     this.render();
-    this.pendingSave = this.pendingSave.then(() => saveProject(snapshot)).then(() => {
+    this.pendingSave = saveProject(snapshot);
+    this.pendingSave.then(() => {
       if (this.revision !== current) return;
       this.options.status.dataset.state = 'saved';
       this.options.status.textContent = '草稿已保存在此设备';
-    }).catch(() => {
-      if (this.revision === current) this.options.status.textContent = '草稿保存失败，请导出以保留修改';
+    }, () => {
+      if (this.revision === current) {
+        this.options.status.dataset.state = 'error';
+        this.options.status.textContent = '草稿保存失败，请导出以保留修改';
+      }
     });
+  }
+
+  recordRun(run: BeamRun): void {
+    if (run.revisionId === this.project.revisionId) this.apply({...this.project, lastRun: run});
   }
 
   undoChange(): void {
@@ -826,6 +846,15 @@ export class Editor {
     this.render();
   }
 
+  locateMark(mark: Mark): void {
+    this.setTool('select');
+    const at = this.viewport.worldToScreen(attachmentPoint(mark));
+    const box = this.options.board.getBoundingClientRect();
+    this.viewport.panBy(box.left + box.width/2 - at.x, box.top + box.height/2 - at.y);
+    this.afterViewportChange();
+    this.focusMark(mark);
+  }
+
   beginText(mark: TextMark): void {
     this.text.begin(mark);
   }
@@ -917,7 +946,7 @@ export class Editor {
     this.options.notice.textContent = '';
     // 新画布保留基准画布取景；视口仍只是临时状态，不进项目也不进 undo。
     this.viewport.fitProject(project, true);
-    this.commit(project);
+    this.recordChange(project);
     this.onViewportChange?.(this.viewport.zoom);
   }
 
@@ -1024,12 +1053,12 @@ export class Editor {
       state = {...state, layers: state.layers.map(layer =>
         layer.id === this.opacityPreview!.id ? {...layer, opacity: this.opacityPreview!.value} : layer)};
     }
-    return state;
+    return state.shapes === this.project.shapes ? state : followAnchors(state);
   }
 
   private paint(): void {
     const state = this.previewProject();
-    const temporaryMark = this.drawing?.mode === 'mark-create' ? this.drawing.mark : null;
+    const temporaryMark = this.drawing?.mode === 'mark-create' ? this.drawing.fitted ?? this.drawing.mark : null;
     const temporaryShape = this.drawing?.mode === 'shape-create' ? this.drawing.shape :
       this.pendingArc?.shape ?? this.polygonPreview();
     const scene = buildScene(state, {viewport: this.viewport.renderViewport(), revision: this.revision,
@@ -1159,7 +1188,7 @@ export class Editor {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
     const board = this.options.board;
     // Space + 左键、或中键：只移动临时视口，不创建图元、不写历史。
-    if (event.button === 1 || (this.spacePressed && event.button === 0)) {
+    if (event.button === 1 || (this.spacePressed && event.button === 0) || (this.touchNavigation && event.pointerType === 'touch')) {
       if (this.drawing) return;
       event.preventDefault();
       board.setPointerCapture(event.pointerId);
@@ -1274,10 +1303,11 @@ export class Editor {
       return;
     }
     board.setPointerCapture(event.pointerId);
-    this.drawing = {mode: 'mark-create', id: event.pointerId,
-      mark: createMarkForTool(this.tool, point, this.brush, this.brushWidth,
-        this.activeLayerId, this.customBrushColor,
-        {arrowSize: this.arrowSize, textFontSize: this.textFontSize})};
+    const mark = createMarkForTool(this.tool, point, this.brush, this.brushWidth,
+      this.activeLayerId, this.customBrushColor, {arrowSize: this.arrowSize, textFontSize: this.textFontSize});
+    if (mark.shape === 'pen') mark.ink = [{point, pressure: event.pointerType === 'pen' ? event.pressure : null,
+      timeMs: event.timeStamp}];
+    this.drawing = {mode: 'mark-create', id: event.pointerId, mark};
     this.paint();
   };
 
@@ -1355,7 +1385,19 @@ export class Editor {
       // 圈选是自由框选，按 US-05 AC5 不参与吸附；箭头等离散标注继续捕捉。
       const snap = this.drawing.mark.shape === 'region' ? (raw: Point) => raw :
         (raw: Point) => this.snapPoint(raw, NO_EXCLUDED_OBJECTS, event.altKey);
-      applyStrokePoint(this.drawing.mark, event, this.options.board, snap);
+      const mark = this.drawing.mark;
+      const count = mark.shape === 'pen' ? mark.points.length : 0;
+      applyStrokePoint(mark, event, this.options.board, snap);
+      if (mark.shape === 'pen' && this.penFit === 'hold' && count !== mark.points.length) {
+        const gesture = this.drawing;
+        gesture.fitted = undefined;
+        clearTimeout(this.holdTimer);
+        this.holdTimer = window.setTimeout(() => {
+          if (this.drawing !== gesture) return;
+          gesture.fitted = fitPenMark(mark, {mode: 'curve', curve: this.penCurve, width: this.brushWidth});
+          this.paint();
+        }, 450);
+      }
     }
     this.paint();
   };
@@ -1408,7 +1450,11 @@ export class Editor {
     if (this.drawing.mode === 'move') {
       const {original, mark, moved} = this.drawing;
       this.drawing = null;
-      if (moved) this.commit({...this.project, marks: this.project.marks.map(item => item.id === original.id ? mark : item)});
+      if (moved) {
+        const next = original.anchor ? {...mark, confirmed: false, planarFaces: undefined, anchor: event.altKey ? undefined :
+          nearestAnchor(this.project.shapes, attachmentPoint(mark), DEFAULT_SNAP_THRESHOLD_PX / this.viewport.zoom)} : mark;
+        this.updateMark(next);
+      }
       else {
         this.clearSnap();
         this.render();
@@ -1455,14 +1501,21 @@ export class Editor {
       (raw: Point) => this.snapPoint(raw, NO_EXCLUDED_OBJECTS, event.altKey);
     applyStrokePoint(this.drawing.mark, event, this.options.board, snap);
     let mark = this.drawing.mark;
+    const held = this.drawing.fitted;
+    clearTimeout(this.holdTimer);
     this.drawing = null;
     // 自动拟合只作用于自由手绘；其他工具生成的 Shape 完全不经过这里。
     if (mark.shape === 'pen') {
-      mark = fitPenMark(mark, {mode: this.penFit, curve: this.penCurve, width: this.brushWidth});
+      mark = this.penFit === 'hold' ? held ?? mark : fitPenMark(mark, {mode: this.penFit, curve: this.penCurve, width: this.brushWidth});
     }
     const longEnough = mark.shape === 'region' || mark.shape === 'arrow'
       ? Math.hypot(mark.b[0] - mark.a[0], mark.b[1] - mark.a[1]) >= 4
       : false;
+    if (longEnough && (mark.kind === 'force' || mark.kind === 'fixed' || mark.kind === 'pressure')) {
+      const anchor = this.snapEnabled && !event.altKey ? nearestAnchor(this.project.shapes, attachmentPoint(mark),
+        DEFAULT_SNAP_THRESHOLD_PX / this.viewport.zoom) : undefined;
+      if (anchor) mark = {...mark, anchor};
+    }
     if (mark.shape === 'pen' || longEnough) this.addMark(mark);
     else {
       this.clearSnap();

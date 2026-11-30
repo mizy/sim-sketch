@@ -128,7 +128,13 @@ export function extendStroke(mark: Mark, event: PointerEvent, board: SVGSVGEleme
   if (mark.shape === 'text') return;
   const samples = event.getCoalescedEvents?.();
   const rawPoints: Point[] = [];
-  for (const sample of samples?.length ? samples : [event]) rawPoints.push(boardPoint(board, sample));
+  for (const sample of samples?.length ? samples : [event]) {
+    const point = boardPoint(board, sample);
+    rawPoints.push(point);
+    if (mark.shape === 'pen' && mark.ink) mark.ink.push({
+      point, pressure: sample.pointerType === 'pen' ? sample.pressure : null, timeMs: sample.timeStamp
+    });
+  }
   if (mark.shape === 'pen') {
     appendPenSamples(mark.points, rawPoints);
     return;

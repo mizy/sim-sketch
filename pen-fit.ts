@@ -4,6 +4,7 @@ import type {Point} from './geometry.ts';
 import type {PenMark} from './project.ts';
 
 export type PenFitMode = 'off' | 'line' | 'curve';
+export type PenFitChoice = PenFitMode | 'hold';
 export type PenCurveKind = 'quadratic' | 'cubic';
 
 export interface PenFitOptions {

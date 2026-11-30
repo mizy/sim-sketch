@@ -159,7 +159,7 @@ test('polygon renders through the SVG backend and exports SVG, PNG and JSON', as
   const jsonDownload = await downloadFromMenu(page, '#export-json');
   expect(jsonDownload.suggestedFilename()).toBe('sim-sketch.json');
   const exported = JSON.parse(readFileSync(await jsonDownload.path(), 'utf8'));
-  expect(exported.version).toBe(1);
+  expect(exported.version).toBe(2);
   expect(exported.shapes).toHaveLength(1);
   expect(exported.shapes[0].type).toBe('path');
   expect(exported.shapes[0].polygons).toHaveLength(1);

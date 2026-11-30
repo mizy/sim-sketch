@@ -45,8 +45,9 @@
       <span class="separator"></span>
       <details class="menu">
         <summary title="文件菜单">文件</summary>
-        <div class="menu-popup align-left"><button id="new">新建空白</button><button id="demo">支架示例</button><button id="import">导入图片</button><button id="export-png">导出 PNG</button><button id="export-svg">导出 SVG</button><button id="export-json">导出 JSON</button><button id="install">安装应用</button></div>
+        <div class="menu-popup align-left"><button id="new">新建空白</button><button id="demo">支架示例</button><button id="beam-demo">悬臂梁示例</button><button id="open-project">打开项目</button><button id="import">导入图片</button><button id="export-png">导出 PNG</button><button id="export-svg">导出 SVG</button><button id="export-json">导出 JSON</button><button id="touch-nav" aria-pressed="false">手指浏览</button><button id="install">安装应用</button></div>
       </details>
+      <input id="project-file" type="file" accept=".json,application/json" hidden>
       <input id="image-file" type="file" accept="image/*" hidden>
       <span class="separator"></span>
       <div class="history" role="group" aria-label="绘图历史">
@@ -54,6 +55,8 @@
         <button class="icon-action" id="redo" title="重做" aria-label="重做"><svg class="icon" aria-hidden="true"><use href="#i-redo"/></svg></button>
       </div>
     </div>
+    <button id="open-case" class="floating" type="button">结构工况</button>
+    <button id="pick-cancel" class="floating" hidden>取消标定</button>
     <div class="top-right">
       <span id="status" role="status">正在读取草稿…</span>
       <div class="zoom-control floating" role="group" aria-label="画布缩放">
@@ -97,7 +100,7 @@
         <span class="palette-heading"><span>手绘拟合</span></span>
         <div class="fit-control">
           <select id="pen-fit" aria-label="手绘拟合方式" title="只影响下一次自由手绘：直线拟合压成首尾直线，曲线拟合按误差自动分段（最多 16 段）">
-            <option value="off">关闭</option>
+            <option value="off">关闭</option><option value="hold">停笔拟合</option>
             <option value="line">直线拟合</option>
             <option value="curve">曲线拟合</option>
           </select>
@@ -128,7 +131,7 @@
     </section>
     <div class="selection-actions floating" id="selection-actions" hidden>
       <span id="selection-angle" title="当前旋转角度" hidden>0°</span>
-      <button id="edit-selected">编辑</button><button id="delete-selected" title="删除选中的对象">删除</button>
+      <button id="rebind-mark">图上绑定</button><button id="restore-ink" hidden>恢复笔迹</button><button id="edit-selected">编辑</button><button id="delete-selected" title="删除选中的对象">删除</button>
       <label for="object-layer">所在图层</label><select id="object-layer" aria-label="选中对象所在图层"></select>
       <label id="selection-arrow-size-control" class="selection-style" hidden>箭头大小
         <input id="selection-arrow-size" type="range" min="8" max="96" step="1" aria-label="选中箭头大小">
@@ -142,7 +145,7 @@
     <div class="selection-actions floating" id="shape-actions" hidden>
       <span id="shape-count">已选 0 个图形</span>
       <span id="shape-angle" title="当前旋转角度" hidden>0°</span>
-      <button data-boolean="union" title="合并成一个区域">并集</button>
+      <button id="edit-dimensions" hidden>尺寸</button><button data-boolean="union" title="合并成一个区域">并集</button>
       <button data-boolean="subtract" title="先选中的图形保留，其余图形被减去">差集</button>
       <button data-boolean="intersect" title="只保留公共区域">交集</button>
       <button id="shape-clear" title="取消图形选择">取消</button>
@@ -179,12 +182,59 @@
         <label>单位<input name="unit" maxlength="16" placeholder="N / Pa"></label>
       </div>
       <label id="edit-arrow-size-row" hidden>箭头大小<input name="arrowSize" type="number" min="8" max="96" step="1"></label>
-      <label>模型方向<input name="direction" maxlength="80" placeholder="例如：模型 −Z 或重力方向"></label>
+      <fieldset class="physics-fields"><legend>工况条件</legend>
+        <div class="form-row"><label>用途<select id="condition-role"></select></label>
+        <label>载荷方向<select id="condition-axis"></select></label></div>
+        <label>绑定对象<select id="anchor-shape"></select></label>
+        <div id="anchor-feature" class="form-row"><label>边序号<input type="number" id="anchor-edge" min="1" step="1" required></label>
+        <label>位置（0% 起点，100% 终点）<input type="number" id="anchor-t" required min="0" max="100" step="any"></label></div>
+        <div id="planar-options" hidden><label class="check"><input id="planar-check" type="checkbox">按 XY 平面整面换算（外法向 +Z）</label>
+          <label id="extra-faces-row" hidden>其他共同受载的矩形或圆面<select id="extra-faces" multiple size="3"></select></label></div>
+      </fieldset>
+      <label>方向说明<input name="direction" maxlength="80" placeholder="例如：模型 −Z 或重力方向"></label>
+      <p id="mark-review-reason" hidden></p>
       <label>待确认事项<input name="question" maxlength="200"></label>
       <label class="check"><input name="confirmed" type="checkbox">已确认</label>
       <div class="dialog-actions"><button class="danger" type="button" id="delete-mark">删除</button><span></span><button type="button" data-close>取消</button><button class="primary" type="submit">保存</button></div>
     </form>
   </dialog>
+  <dialog id="case-dialog" aria-labelledby="case-title">
+    <header><h2 id="case-title">结构工况</h2><button type="button" data-close aria-label="关闭结构工况">×</button></header>
+    <p>二维线弹性悬臂梁 · 全局 X 向右，Y 向上 · 忽略自重</p>
+    <h3 id="case-status"></h3>
+    <svg id="case-diagram" viewBox="0 0 440 170" role="img" aria-label="固定端与实际模型载荷方向"></svg>
+    <div id="case-issues"></div><section id="planar-summary" hidden><h3>平面载荷换算</h3><div id="planar-values"></div></section>
+    <details id="case-evidence"><summary>查看原始标注</summary><div id="evidence-list"></div></details>
+    <details id="case-settings"><summary>模型参数与比例标定</summary>
+    <form id="case-model">
+      <label>参与计算的杆件<select id="case-member"></select></label>
+      <div class="case-grid">
+        <label>比例（mm / 画布单位）<input id="case-scale" type="number" min="0" step="any"></label>
+        <label>弹性模量 E（N/mm²）<input id="case-modulus" type="number" min="0" step="any"></label>
+        <label>截面宽 b（mm）<input id="case-width" type="number" min="0" step="any"></label>
+        <label>截面高 h（mm）<input id="case-height" type="number" min="0" step="any"></label>
+      </div>
+      <div class="case-calibration"><label>两点实际距离（mm）<input id="known-distance" type="number" min="0" step="any"></label>
+        <button type="button" id="pick-scale">在图上取两点</button></div>
+      <button type="submit">保存模型参数</button>
+    </form>
+    </details>
+    <div class="case-actions"><button class="primary" id="solve-case">计算反力与位移</button>
+      <button id="export-case">导出 AI 工况包</button><button id="solver-script">导出 OpenSeesPy</button>
+      <button id="import-advice">导入 AI 建议</button>
+      <button id="ask-ai" title="将当前草图和工况发送给已配置的模型">发送草图给 AI</button></div>
+    <input id="advice-file" type="file" accept=".json,application/json" hidden>
+    <div id="case-advice" hidden><h3>待接受的修改</h3><div id="advice-diff"></div><button id="apply-advice">接受并重新复核</button></div>
+    <section id="case-result" hidden><h3>计算结果</h3><dl id="result-values"></dl></section>
+    <p id="case-feedback" role="status"></p>
+  </dialog>
+  <dialog id="size-dialog" aria-labelledby="size-title"><form id="size-form"><h2 id="size-title">实际尺寸</h2>
+    <div class="form-row"><label><span>X</span><input id="size-x" type="number" required step="any"></label>
+    <label><span>Y</span><input id="size-y" type="number" required step="any"></label></div>
+    <div class="form-row"><label><span>长度</span><input id="size-first" type="number" required step="any"></label>
+    <label><span>角度</span><input id="size-second" type="number" required step="any"></label></div>
+    <p role="status" id="size-feedback"></p><div class="dialog-actions"><span></span><button type="button" data-close>取消</button><button class="primary">保存尺寸</button></div>
+  </form></dialog>
   <dialog id="install-dialog"><section><h2>安装 SimSketch</h2><p>iPhone / iPad：在 Safari 分享菜单中选「添加到主屏幕」，并开启「作为网页 App 打开」。</p><p>Android 或桌面 Chrome / Edge：在浏览器菜单中选择安装应用。Mac Safari 也可以「添加到程序坞」。</p><div class="dialog-actions"><span></span><button class="primary" data-close>完成</button></div></section></dialog>
   <script type="module" src="./app.ts"></script>
 </body>

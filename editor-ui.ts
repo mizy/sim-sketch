@@ -1,3 +1,6 @@
+import {pickBoardPoints} from './board-pick.ts';
+import {conditionForm} from './condition-form.ts';
+import {nearestAnchor, resolveAnchor} from './anchors.ts';
 import {canBoolean} from './geometry.ts';
 import type {BooleanOperation} from './geometry.ts';
 import {withNewLayer, withRemovedLayer, withReorderedLayers} from './layers.ts';
@@ -9,7 +12,7 @@ import {clampMarkStyleSize, DEFAULT_ARROW_SIZE, DEFAULT_TEXT_FONT_SIZE,
   normalizeArrowSize} from './mark-style.ts';
 import {TOOL_MESSAGES} from './editor-types.ts';
 import type {Brush} from './editor-types.ts';
-import type {PenCurveKind, PenFitMode} from './pen-fit.ts';
+import type {PenCurveKind, PenFitChoice} from './pen-fit.ts';
 import {SNAP_LABELS} from './snap.ts';
 import type {SnapResult} from './snap.ts';
 
@@ -21,7 +24,7 @@ const ERASER_WIDTH_KEY = 'sim-sketch-eraser-width';
 const PEN_FIT_KEY = 'sim-sketch-pen-fit';
 const PEN_CURVE_KEY = 'sim-sketch-pen-curve';
 const DEFAULT_ERASER_WIDTH = 12;
-const PEN_FIT_MODES = new Set<PenFitMode>(['off', 'line', 'curve']);
+const PEN_FIT_MODES = new Set<PenFitChoice>(['off', 'line', 'curve', 'hold']);
 const PEN_CURVE_KINDS = new Set<PenCurveKind>(['quadratic', 'cubic']);
 
 function element<T extends Element>(selector: string): T {
@@ -64,6 +67,7 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     arrowSize: editField<HTMLInputElement>(editForm, 'arrowSize')
   };
   let editMark: Mark | null = null;
+  const conditions = conditionForm();
 
   const renderLegend = (): void => {
     const legend = markLegend(editor.project.marks);
@@ -91,8 +95,13 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     element<HTMLElement>('#shape-actions').hidden = !shapes.length;
     element<HTMLElement>('#shape-count').textContent = `已选 ${shapes.length} 个图形`;
     renderAngle();
+    element<HTMLElement>('#edit-dimensions').hidden = shapes.length !== 1 ||
+      !['rect','circle','line'].includes(shapes[0].type) || (shapes[0].type === 'line' && shapes[0].points.length !== 2);
     const allowed = canBoolean(shapes);
-    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-boolean]')) button.disabled = !allowed;
+    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-boolean]')) {
+      button.hidden = shapes.length < 2;
+      button.disabled = !allowed;
+    }
   };
 
   /**
@@ -233,6 +242,7 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
       heading.prepend(swatch(markColor(mark)));
       const details = document.createElement('small');
       details.textContent = [kind.label, mark.value === null ? '' : `${mark.value} ${mark.unit}`.trim(),
+        mark.anchor && !resolveAnchor(mark.anchor, editor.project.shapes.find(s => s.id === mark.anchor!.shapeId)) ? '绑定已失效' : '',
         mark.direction, mark.source === 'ai' ? 'AI 建议' : '', mark.confirmed ? '已确认' : ''].filter(Boolean).join(' · ');
       button.append(heading, details);
       if (mark.question && !mark.confirmed) {
@@ -258,6 +268,8 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     renderShapeActions();
     renderAnnotations();
     syncMarkStyleControls();
+    const pen = editor.selectedMark;
+    element<HTMLElement>('#restore-ink').hidden = !(pen?.shape === 'pen' && pen.curve && pen.ink?.length);
     element<HTMLButtonElement>('#undo').disabled = !editor.canUndo;
     element<HTMLButtonElement>('#redo').disabled = !editor.canRedo;
     schedulePosition();
@@ -266,8 +278,12 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
   const openEdit = (mark: Mark): void => {
     editor.focusMark(mark);
     editMark = mark;
+    const reason = element<HTMLElement>('#mark-review-reason');
+    reason.hidden = !mark.review;
+    reason.textContent = mark.review ? `AI 依据 · ${mark.review.reason}（修订 ${mark.review.revisionId.slice(0,8)}）` : '';
     edit.label.value = mark.label;
     edit.kind.value = mark.kind;
+    conditions.open(editor.project, mark);
     edit.value.value = mark.value === null ? '' : String(mark.value);
     edit.unit.value = mark.unit;
     edit.direction.value = mark.direction;
@@ -444,9 +460,9 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
   // 手绘拟合只影响自由画笔；设置跨刷新保留，与磁吸偏好同为 localStorage 工具设置。
   const fitInput = element<HTMLSelectElement>('#pen-fit');
   const curveInput = element<HTMLSelectElement>('#pen-curve');
-  const readPenFit = (): PenFitMode => {
+  const readPenFit = (): PenFitChoice => {
     const value = readPreference(PEN_FIT_KEY);
-    return PEN_FIT_MODES.has(value as PenFitMode) ? value as PenFitMode : 'off';
+    return PEN_FIT_MODES.has(value as PenFitChoice) ? value as PenFitChoice : 'off';
   };
   const readPenCurve = (): PenCurveKind => {
     const value = readPreference(PEN_CURVE_KEY);
@@ -456,22 +472,54 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
     fitInput.value = editor.penFit;
     curveInput.value = editor.penCurve;
     // 非曲线模式不展示阶数选择，但保留上次选择供再次切回曲线时使用。
-    curveInput.hidden = editor.penFit !== 'curve';
+    curveInput.hidden = editor.penFit !== 'curve' && editor.penFit !== 'hold';
     curveInput.disabled = editor.penFit !== 'curve';
   };
   editor.setPenFit(readPenFit(), readPenCurve());
   syncPenFit();
   fitInput.addEventListener('change', () => {
-    editor.setPenFit(fitInput.value as PenFitMode, curveInput.value as PenCurveKind);
+    editor.setPenFit(fitInput.value as PenFitChoice, curveInput.value as PenCurveKind);
     writePreference(PEN_FIT_KEY, editor.penFit);
     syncPenFit();
   });
   curveInput.addEventListener('change', () => {
-    editor.setPenFit(fitInput.value as PenFitMode, curveInput.value as PenCurveKind);
+    editor.setPenFit(fitInput.value as PenFitChoice, curveInput.value as PenCurveKind);
     writePreference(PEN_CURVE_KEY, editor.penCurve);
     syncPenFit();
   });
 
+  element<HTMLButtonElement>('#rebind-mark').onclick = async () => {
+    const mark = editor.selectedMark, version = editor.changeVersion;
+    if (!mark) return;
+    const points = await pickBoardPoints(element<SVGSVGElement>('#board'), ['点取节点或边']);
+    if (!points || version !== editor.changeVersion) return;
+    const anchor = nearestAnchor(editor.project.shapes, points[0], 14/editor.viewport.zoom);
+    if (!anchor) { editor.notify('未命中节点或边，请放大后重新绑定。'); return; }
+    editor.updateMark({...mark, anchor, planarFaces: undefined, confirmed:false});
+  };
+  element<HTMLButtonElement>('#restore-ink').onclick = () => {
+    const pen = editor.selectedMark;
+    if (pen?.shape === 'pen' && pen.ink) {
+      const {curve: _fit, ...raw} = pen;
+      editor.updateMark({...raw, points: pen.ink.map(sample => sample.point)});
+    }
+  };
+  const navigation = element<HTMLButtonElement>('#touch-nav');
+  editor.touchNavigation = readPreference('sim-sketch-touch-nav') === 'on';
+  navigation.setAttribute('aria-pressed', String(editor.touchNavigation));
+  navigation.onclick = () => {
+    editor.touchNavigation = !editor.touchNavigation;
+    navigation.setAttribute('aria-pressed', String(editor.touchNavigation));
+    writePreference('sim-sketch-touch-nav', editor.touchNavigation ? 'on' : 'off');
+    editor.notify(editor.touchNavigation ? '手指平移画布，触控笔可绘制。' : '已开启手指绘制。');
+  };
+
+  editForm.addEventListener('input', event => {
+    const field = event.target as HTMLInputElement;
+    if (field.closest('.physics-fields') || ['kind','value','unit','direction','question'].includes(field.name)) {
+      edit.confirmed.checked = false;
+    }
+  });
   editForm.addEventListener('submit', event => {
     event.preventDefault();
     if (!editMark) return;
@@ -483,7 +531,7 @@ export function createEditorUi(editor: Editor, options: EditorUiOptions): void {
       edit.label.reportValidity();
       return;
     }
-    const mark: Mark = {...editMark, kind: String(data.get('kind')) as MarkKind, label,
+    const mark: Mark = {...editMark, ...conditions.read(), kind: String(data.get('kind')) as MarkKind, label,
       value: valueText === '' ? null : Number(valueText), unit: String(data.get('unit') ?? '').trim(),
       direction: String(data.get('direction') ?? '').trim(), question: String(data.get('question') ?? '').trim(),
       confirmed: data.has('confirmed')};

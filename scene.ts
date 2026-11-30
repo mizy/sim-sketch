@@ -143,7 +143,9 @@ function addMark(items: RenderPrimitive[], mark: Mark, selected: boolean): void 
   switch (mark.shape) {
     case 'pen': {
       const style = markGeometry(mark, selected);
-      pushStroke(items, layerId, style.points, rgba(style.color), style.width);
+      if (style.runs) {
+        for (const run of style.runs) pushStroke(items, layerId, run.points, rgba(style.color), run.width);
+      } else pushStroke(items, layerId, style.points, rgba(style.color), style.width);
       return;
     }
     case 'region': {

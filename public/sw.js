@@ -1,52 +1,36 @@
-const cacheName = 'sim-sketch-shell-v22';
-
+// The build manifest includes the hashed JS, CSS and geometry kernel. Cache the entire release together.
+const prefix = 'sim-sketch-shell-' + self.registration.scope + '::';
+const cacheName = prefix + '__RELEASE__';
+const indexUrl = new URL('index.html', self.registration.scope).href;
 self.addEventListener('install', event => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil((async () => {
+    const response = await fetch('./asset-manifest.json', {cache:'reload'});
+    if (!response.ok) throw new Error('无法获取离线清单');
+    const manifest = await response.json();
+    const paths = new Set(['index.html','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','maskable.png']);
+    for (const entry of Object.values(manifest)) {
+      paths.add(entry.file);
+      for (const file of [...(entry.css ?? []), ...(entry.assets ?? [])]) paths.add(file);
+    }
+    const cache = await caches.open(cacheName);
+    await cache.addAll([...paths].map(path => new Request(new URL(path, self.registration.scope), {cache:'reload'})));
+  })());
 });
-
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    for (const name of await caches.keys()) {
-      if (name.startsWith('sim-sketch-shell-') && name !== cacheName) await caches.delete(name);
-    }
+    for (const name of await caches.keys()) if (name.startsWith(prefix) && name !== cacheName) await caches.delete(name);
     await self.clients.claim();
   })());
 });
-
-// 构建产物带内容哈希，不能靠手写清单预缓存：
-// 导航走网络优先（拿新的 index.html），同源静态资源走缓存优先并回填。
 self.addEventListener('fetch', event => {
   const {request} = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      try {
-        const response = await fetch(request);
-        if (response.ok) {
-          const cache = await caches.open(cacheName);
-          await cache.put('./index.html', response.clone());
-        }
-        return response;
-      } catch {
-        return (await caches.match('./index.html')) ?? Response.error();
-      }
-    })());
-    return;
-  }
-  event.respondWith((async () => {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(cacheName);
-      await cache.put(request, response.clone());
-    }
-    return response;
-  })());
+  const path = url.origin + url.pathname;
+  const target = request.mode === 'navigate' && (path === self.registration.scope || path === indexUrl) ? indexUrl : request;
+  event.respondWith(caches.match(target, {cacheName, ignoreVary: true}).then(cached => cached || fetch(request)));
 });
-
 self.addEventListener('message', event => {
   if (event.data === 'activate-update') event.waitUntil(self.skipWaiting());
 });

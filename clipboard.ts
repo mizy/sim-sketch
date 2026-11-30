@@ -1,3 +1,7 @@
+import {validInk} from './ink.ts';
+import {isAnchor} from './anchors.ts';
+import {axisLabels, roleLabels} from './structural-case.ts';
+import type {LoadAxis, LoadRole} from './structural-case.ts';
 import {translatedMark} from './annotations.ts';
 import {sanitizeBezierPath} from './bezier.ts';
 import {arcCircle, boundedCoordinate, expandDegenerateBox, MAX_COORDINATE, MAX_PROJECT_OBJECTS,
@@ -107,15 +111,33 @@ export function pasteClipboard(content: ClipboardContent, options: PasteOptions)
   if (!Number.isFinite(options.dx) || !Number.isFinite(options.dy) ||
     !options.targetLayerId) return {shapes: [], marks: []};
   const shapes: Shape[] = [];
+  const ids = new Map<string, string>();
   for (const shape of content.shapes) {
     // 平移后的坐标也必须再次过安全边界，避免极端偏移把合法内容推出可渲染范围。
     const translated = sanitizeShape(translateShape(shape, options.dx, options.dy));
-    if (translated) shapes.push({...translated, id: crypto.randomUUID(), layerId: options.targetLayerId});
+    if (translated) {
+      const id = crypto.randomUUID();
+      ids.set(shape.id, id);
+      shapes.push({...translated, id, layerId: options.targetLayerId});
+    }
   }
   const marks: Mark[] = [];
   for (const mark of content.marks) {
     const translated = sanitizeMark(translatedMark(mark, options.dx, options.dy));
-    if (translated) marks.push({...translated, id: crypto.randomUUID(), layerId: options.targetLayerId});
+    if (translated) {
+      if (translated.anchor) {
+        const target = ids.get(translated.anchor.shapeId);
+        if (target) translated.anchor = {...translated.anchor, shapeId: target};
+        else delete translated.anchor;
+        if (translated.planarFaces) {
+          const extras = translated.planarFaces.flatMap(id => ids.has(id) ? [ids.get(id)!] : []);
+          if (target && extras.length === translated.planarFaces.length) translated.planarFaces = extras;
+          else delete translated.planarFaces;
+        }
+        translated.confirmed = false;
+      }
+      marks.push({...translated, id: crypto.randomUUID(), layerId: options.targetLayerId});
+    }
   }
   const pasted: ClipboardContent = {shapes, marks};
   return projectWithinLimits(pasted) ? pasted : {shapes: [], marks: []};
@@ -196,6 +218,11 @@ function sanitizeMark(value: unknown): Mark | null {
     unit: boundedString(value.unit),
     direction: boundedString(value.direction),
     question: boundedString(value.question),
+    ...(Array.isArray(value.planarFaces) && value.planarFaces.every(id => typeof id === 'string')
+      ? {planarFaces: [...value.planarFaces] as string[]} : {}),
+    ...(isAnchor(value.anchor) ? {anchor: {...value.anchor}} : {}),
+    ...(typeof value.role === 'string' && Object.hasOwn(roleLabels, value.role) ? {role: value.role as LoadRole} : {}),
+    ...(typeof value.axis === 'string' && Object.hasOwn(axisLabels, value.axis) ? {axis: value.axis as LoadAxis} : {}),
     confirmed: value.confirmed === true,
     source: MARK_SOURCES.has(value.source as MarkSource) ? value.source as MarkSource : 'manual',
     layerId: typeof value.layerId === 'string' ? value.layerId : '',
@@ -211,7 +238,7 @@ function sanitizeMark(value: unknown): Mark | null {
       if (!points) return null;
       // 外部曲线严格拒绝越界控制点；损坏时回退 points，不丢整条笔迹。
       const curve = sanitizeBezierPath(value.curve, point);
-      return {...base, shape: 'pen', points, ...(curve ? {curve} : {}),
+      return {...base, shape: 'pen', points, ...(validInk(value.ink) ? {ink: structuredClone(value.ink)} : {}), ...(curve ? {curve} : {}),
         ...(width === null ? {} : {width})};
     }
     case 'region': {

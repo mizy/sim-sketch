@@ -68,7 +68,10 @@ function annotation(mark: Mark, selected: boolean, overlayOnly: boolean, hitScal
       const points = pointText(trace);
       group.append(svgElement('polyline', {points, fill: 'none', stroke: 'transparent',
         'stroke-width': hitWidth(18, style.width, hitScale), 'pointer-events': overlayOnly ? 'stroke' : 'none'}));
-      if (!overlayOnly) {
+      if (!overlayOnly && style.runs) {
+        for (const run of style.runs) group.append(svgElement('polyline', {points: pointText(run.points),
+          fill: 'none', stroke: style.color, 'stroke-width': run.width}));
+      } else if (!overlayOnly) {
         // 拟合笔迹按可编辑贝塞尔导出；points 仍是同一曲线的离散采样，命中/包围盒不受影响。
         group.append(style.curve
           ? svgElement('path', {d: bezierPathData(style.curve), fill: 'none', stroke: style.color,
